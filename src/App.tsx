@@ -314,7 +314,6 @@ function App() {
     if (!next) setGoal(goal ?? '了解行业')
     if (selectedSpot && candidateIndex(buildStrategy(place, next).micro, selectedSpot) < 0) {
       selectSpot(null)
-      warn('候选点已变化，已保留选点中心。请选择会面地点。')
     }
     if (daily || !dialog) close()
     else back()

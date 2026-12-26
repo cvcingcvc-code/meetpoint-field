@@ -74,6 +74,12 @@ export function Plan({
   const firstChoice = ranking.best?.place.id === place.id && explanation.direct && !ranking.tied
   const [showFormula, toggleFormula] = useState(false)
   const scope = mapped ? '本市最近查过的选点' : '同城模拟选点'
+  function showCandidates() {
+    const selected = document.querySelector<HTMLButtonElement>('.candidate.picked > button')
+      ?? document.querySelector<HTMLButtonElement>('.candidate > button')
+    selected?.focus({ preventScroll: true })
+    selected?.scrollIntoView({ block: 'center' })
+  }
   return (
     <>
       <div className="scroll">
@@ -191,14 +197,10 @@ export function Plan({
           <p className="why-place">{explanation.reason}</p>
           <p>{card.people}</p>
           <div className="meet-here">
-            {focus && <div>
+            {card.micro.length > 0 && <div>
               <MapPin />
-              <b>{focus.name}</b>
-              <button className="link" onClick={() => {
-                const selected = document.querySelector<HTMLButtonElement>('.candidate.picked > button')
-                selected?.focus({ preventScroll: true })
-                selected?.scrollIntoView({ block: 'center' })
-              }}>查看候选 <ChevronDown /></button>
+              <b>{focus?.name ?? '当前在选点中心'}</b>
+              <button className="link" onClick={showCandidates}>查看候选 <ChevronDown /></button>
             </div>}
             <div><Clock /><span>建议时间 · {card.peak}</span></div>
             <div className="risk"><ShieldCheck /><span>{card.risk}</span></div>
@@ -256,6 +258,11 @@ export function Plan({
               </div>
               <small>先听回答。对方愿意再试时，从提词卡打开 30 秒体验。</small>
             </>
+          ) : card.micro.length ? (
+            <div className="row prompt-actions">
+              <small>选好会面点即可查看提词。</small>
+              <button className="link" onClick={showCandidates}>选择会面点 <ChevronDown /></button>
+            </div>
           ) : <small>先核实会面地点，再选一个见面目的。</small>}
           {(guide || focus) && (
             <div className="row prompt-actions">
@@ -268,7 +275,7 @@ export function Plan({
         </section>
         {card.micro.length > 0 && (
           <>
-            {!focus && <p className="note">当前定位在打卡中心，可另选候选地点。</p>}
+            {!focus && <p className="note" role="status">保留了选点中心。请按本次目的重新选择会面点。</p>}
             <div className="row spots-head">
               <h3>
                 <MapPin /> 具体去哪里
