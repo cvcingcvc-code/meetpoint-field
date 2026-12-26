@@ -17,26 +17,35 @@ export const venue = (poi: RawPoi): Scene => sceneByCategory[poiCategory(poi)[1]
 // 先按档案里明确提到的工作对象匹配。只有对象缺少场景线索时，才从业务动作补充。
 function targets(product: Product) {
   const matches = new Set<Scene>()
+  const roles = new Map<Scene, string>()
+  const work = [product.tagline, product.name, product.hook].join(' ')
+  const companyTraining = /企业.{0,4}培训|员工培训|入职|内训|上岗|新人带教/.test(work)
   for (const role of product.audience.split(/[、，,；;／/]/)) {
-    const retail = /店主|店长|餐饮|商家|门店|商户|零售|商超|理货|收银/.test(role)
+    const link = (kind: Scene) => {
+      matches.add(kind)
+      if (!roles.has(kind)) roles.set(kind, role.trim())
+    }
+    const retail = /店主|店长|店员|餐饮|商家|门店|商户|零售|商超|理货|收银/.test(role)
     const community = /社区|物业|家政|街道|志愿者/.test(role)
-    const company = /企业|员工|人力|HR\b|人事|内部培训|内训|入职|公司/i.test(role)
-    if (retail || /品牌|市场|内容|自媒体/.test(role)) matches.add('商业')
-    if (community) matches.add('社区')
+    const campus = /学生|高校|教师|教研|科研|社团|大学|学校/.test(role)
+    // “门店员工”不等于写字楼职员，“培训老师”也要看带教的是企业新人还是在校学生。
+    const company = /企业|人力|HR\b|人事|内部培训|内训|公司/i.test(role) ||
+      (!retail && !community && !campus && (/员工|入职/.test(role) || (companyTraining && /培训|带教|导师/.test(role))))
+    if (retail || /品牌|市场|内容|自媒体/.test(role)) link('商业')
+    if (community) link('社区')
     if (company || (!retail && !community &&
       /销售|运营|研发|行政|采购|技术|财务|项目经理|B2B|创业|创始人|程序员|工程师|产品经理|商务拓展|软件团队/i.test(role)))
-      matches.add('办公')
-    if (/学生|高校|教师|教研|科研|社团/.test(role) || (!company && /培训|老师|教育/.test(role))) matches.add('高校')
-    if (/展商|会展|活动|市场|品牌|参展/.test(role) || (!retail && /销售/.test(role))) matches.add('展会')
+      link('办公')
+    if (campus || (!company && !retail && !community && /培训|老师|教育/.test(role))) link('高校')
+    if (/展商|会展|活动|市场|品牌|参展/.test(role) || (!retail && /销售/.test(role))) link('展会')
   }
-  if (matches.size) return { matches, byTask: false }
-  const work = [product.tagline, product.name, product.hook].join(' ')
+  if (matches.size) return { matches, roles, byTask: false }
   if (/库存|盘点|补货|门店|上新/.test(work)) matches.add('商业')
-  if (/入职|内训|企业培训|客户跟进|回访清单|团队交接/.test(work)) matches.add('办公')
+  if (companyTraining || /客户跟进|回访清单|团队交接/.test(work)) matches.add('办公')
   if (/备课|解题|课堂|校园/.test(work)) matches.add('高校')
   if (/展会|布展|参展/.test(work)) matches.add('展会')
   if (/物业|社区服务/.test(work)) matches.add('社区')
-  return { matches, byTask: matches.size > 0 }
+  return { matches, roles, byTask: matches.size > 0 }
 }
 
 function usable(place: Place) {
@@ -55,11 +64,17 @@ function usable(place: Place) {
 export function explainPlace(place: Place, product?: Product) {
   const points = usable(place)
   const categories = classify(points)
-  const { matches, byTask } = product ? targets(product) : { matches: new Set<Scene>(), byTask: false }
+  const { matches, roles, byTask } = product ? targets(product)
+    : { matches: new Set<Scene>(), roles: new Map<Scene, string>(), byTask: false }
   const items = points.map(poi => {
     const [, category] = poiCategory(poi)
     const kind = sceneByCategory[category] ?? '待核实'
-    return { poi, kind, hit: matches.has(kind), weight: category === '餐饮' || category === '咖啡茶饮' ? 1 : 5 }
+    return { poi, category, kind, hit: matches.has(kind), weight: category === '餐饮' || category === '咖啡茶饮' ? 1 : 5 }
+  })
+  const samples = categories.map(category => {
+    const members = items.filter(item => item.category === category.label)
+    return { ...category, names: members.map(item => item.poi.name), hit: members[0].hit,
+      weight: members.reduce((sum, item) => sum + item.weight, 0) }
   })
   const groups = scenes.map(kind => {
     const members = items.filter(item => item.kind === kind)
@@ -88,8 +103,9 @@ export function explainPlace(place: Place, product?: Product) {
   const basis = linked[0] ?? primary
   // 面向实际经办人的提问应跟随有依据的相关场景。片区类型和到访规则仍看全体样本。
   const meetingScene = eligible && !byTask && !amenitiesOnly ? basis.kind : scene
-  const audience = product?.audience.trim().slice(0,30) || '目标客群'
-  const role = audience.split(/[、，,；;／/]/)[0]
+  // 展会可能关联档案中的第二类人群。只把有本类样本支撑的对象放到首屏。
+  const role = basis && roles.get(basis.kind) || ''
+  const audience = (role || product?.audience.trim())?.slice(0,30) || '目标客群'
   const shortRole = /^[\p{Script=Han}A-Za-z]{2,8}$/u.test(role) ? role : '经办人'
   const brief = !verified ? '区划待核实，暂不排名'
     : !supported ? '样本不足，先核实场地'
@@ -123,7 +139,7 @@ export function explainPlace(place: Place, product?: Product) {
     || b.weight - a.weight || Number(b.kind === scene) - Number(a.kind === scene)
     || (a.poi.distance ?? Infinity) - (b.poi.distance ?? Infinity) || a.poi.name.localeCompare(b.poi.name, 'zh-CN'))
   return {
-    scene, meetingScene, points, categories, ordered, sample, supported, eligible, direct, byTask, seen, known, matched, total, brief,
+    scene, meetingScene, role, points, categories, samples, ordered, sample, supported, eligible, direct, byTask, seen, known, matched, total, brief,
     fit, support, options, score: fit + support + options, reason, limit, counter, detail, evidence,
   }
 }

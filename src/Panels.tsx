@@ -154,9 +154,20 @@ export function Plan({
           )}
           {!!place.areas?.length && <p>高德返回的所在区域 · {place.areas.join('、')}</p>}
           {!!explanation.points.length && (
-            <small className="sample-names">
-              {mapped ? '本次返回' : '模拟样本'} · {explanation.points.map(p => p.name).join('、')}
-            </small>
+            <div className="sample-names">
+              <b>{mapped ? '本次返回' : '模拟样本'} · {explanation.points.length} 处</b>
+              {explanation.samples.map(({ label, count, names, hit, weight }) => (
+                <div key={label} className="sample-group">
+                  <div>
+                    <strong>{label} · {count} 处</strong>
+                    {product && <span className={hit ? 'associated' : ''}>
+                      {hit ? (explanation.byTask ? '用途推测' : '客群相关') : '未关联'} · 权重 {weight}
+                    </span>}
+                  </div>
+                  <small>{names.join('、')}</small>
+                </div>
+              ))}
+            </div>
           )}
         </details>
         {lastVisit && (

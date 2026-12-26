@@ -149,3 +149,51 @@ test('只有配套餐饮、仅用途推测或无产品，首页提示不能把�
   assert.match(seen.brief,/5 处办公.*销售/)
   assert.ok(seen.brief.length<19)
 })
+
+test('一个档案有多个对象时，先展示有场所依据的角色，不把第一项强行带到所有地点',()=>{
+  const profile={...voice,id:'multi',audience:'高校教师、门店店长、企业销售负责人'}
+  const placesToTry=[
+    [sample({商场:5}),/门店店长/,/高校教师|企业销售/],
+    [sample({高校:5}),/高校教师/,/门店店长|企业销售/],
+    [sample({办公:5}),/企业销售负责人/,/高校教师|门店店长/],
+    [sample({会展:5}),/企业销售负责人/,/高校教师|门店店长/],
+  ]
+  for(const [place,target,unrelated] of placesToTry) {
+    const facts=explainPlace(place,profile)
+    for(const text of [facts.brief, facts.reason, buildStrategy(place,profile).people]) {
+      assert.match(text,target)
+      assert.doesNotMatch(text,unrelated)
+    }
+    assert.equal(facts.score,95)
+  }
+  const fair=explainPlace(places.find(p=>p.id==='sh-expo'),voice)
+  assert.match(fair.brief,/品牌内容/)
+  assert.doesNotMatch(fair.brief,/门店店主/)
+})
+
+test('根据实际类别核对每一项权重和角色，不能把配套茶饮说成销售团队出现的依据',()=>{
+  const test=sample({办公:5,咖啡:2,其他:1})
+  const facts=explainPlace(test,flow)
+  assert.equal(facts.samples.length,3)
+  assert.deepEqual(facts.samples.map(g=>[g.label,g.hit,g.count,g.weight]),[
+    ['办公园区',true,5,25],['咖啡茶饮',false,2,2],['其他',false,1,5],
+  ])
+  assert.equal(facts.samples.flatMap(g=>g.names).length,8)
+  assert.equal(facts.samples.reduce((n,g)=>n+g.weight,0),facts.total)
+  assert.equal(facts.samples.filter(g=>g.hit).reduce((n,g)=>n+g.weight,0),facts.matched)
+  assert.equal(explainPlace(test).samples.some(g=>g.hit),false)
+})
+
+test('同为培训和员工，档案明确工作地点时优先对应真实业务场景',()=>{
+  const school=sample({高校:6})
+  const store=sample({商场:6})
+  const office=sample({办公:6})
+  const trainer={...study,id:'custom-enterprise',tagline:'企业员工培训',name:'学堂',audience:'培训老师',hook:'试做入职题'}
+  const inventory={...voice,id:'custom-retail',tagline:'门店库存盘点',name:'货架',audience:'门店员工',hook:'复核盘点表'}
+  assert.equal(explainPlace(office,trainer).direct,true)
+  assert.equal(explainPlace(school,trainer).eligible,false)
+  assert.equal(explainPlace(store,inventory).direct,true)
+  assert.equal(explainPlace(office,inventory).eligible,false)
+  assert.equal(explainPlace(school,study).direct,true)
+  assert.equal(explainPlace(office,study).eligible,false)
+})

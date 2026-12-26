@@ -199,7 +199,8 @@ export function buildStrategy(place: Place, product?: Product, analysis = explai
   const script = visit ?? conversation(product, meetingScene, place, scene)
   const topic = contexts[visit ? scene : meetingScene].topic
   const activity = 'activity' in script ? script.activity : undefined
-  const { role, question, demo, next } = script
+  const { question, demo, next } = script
+  const role = activity && analysis.role || script.role
   const micro: MicroSpot[] = ordered
     .slice(0, 3)
     .map(({ poi, kind, hit }, index) => {

@@ -366,3 +366,11 @@ details[open].evidence .formula-line button[aria-expanded=false] svg { transform
   .quick-analysis { min-height: 36px; }
   .with-recommendations .diagram .pin { transform: translate(-50%,-39px); }
 }
+
+/* 按地图返回类别展示样本名称，分数可逐类复算。 */
+.sample-names { margin-top: 12px; font-size: 13px; }
+.sample-group { margin-top: 9px; }
+.sample-group > div { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 2px 6px; }
+.sample-group span { font-size: 12px; color: var(--muted); }
+.sample-group .associated { color: var(--green); font-weight: 600; }
+.sample-group small { display: block; line-height: 1.65; margin-top: 3px; }
