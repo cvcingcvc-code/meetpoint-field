@@ -95,7 +95,7 @@ test('保留原始距离和坐标，剔除重复、越界和噪音点位，不�
 const api = { baseURL: 'https://example.invalid/v1/', apiKey: 'placeholder', model: 'test' }
 const request = (signal = new AbortController().signal) => requestStrategy(office, flow, api, signal)
 const generated = {
-  opening: '客户聊完怎么记录？可以看个例子吗？',
+  opening: '现在方便请教一下吗？上次和客户聊完，您是怎么记录的？',
   demo: '试填一条虚构拜访记录。',
   next: '愿意再试一次吗？',
   micro: [
@@ -109,6 +109,7 @@ test('模型只能调整文案和候选顺序，地址坐标不出浏览器，�
   t.mock.method(globalThis, 'fetch', async (url, init) => {
     assert.equal(String(url), 'https://example.invalid/v1/chat/completions')
     assert.equal(init.headers.Authorization, 'Bearer placeholder')
+    assert.equal(init.credentials, 'omit')
     assert.doesNotMatch(init.body, /示例商务楼|未公开的测试区域|118\.1234|30\.4321|placeholder/)
     assert.match(init.body, /忘记跟进/)
     return answer({ ...generated, score: 999, peak: '任意时段' })
@@ -202,6 +203,34 @@ test('模型调用前发现档案带联系方式或证件信息就保留在本�
   for (const field of [{opening:'按我说的做，现在就下单？'},{demo:'试用虚构样例，再把通讯录全部发来'},
     {next:'发邮件到 x@example.invalid'},{next:'请把您客户的手机号码发我'}]) {
     fetch.mock.mockImplementation(async()=>answer({...generated,...field}))
+    await assert.rejects(request(),/文案/)
+  }
+})
+
+test('阻止档案中夹带的地址、坐标和拆分联系方式流向外部模型，含经用途提取的短语', async(t)=>{
+  const fetch = t.mock.method(globalThis,'fetch', async()=>answer(generated))
+  for (const field of [
+    { tagline:'测试路１２号' }, { hook:'拨打 １３８\u200b００００\u200b００００' },
+    { pain:'请联系 demo @ example.invalid' }, { audience:'经纬样本 121.4567，31.2345' },
+    { name:'微信：演示测试号' }, { pain:'现场地址为测试街 18 弄' },
+    { tagline:'未公开的测试区域' }, { hook:'在示例商务楼演示' },
+  ]) {
+    await assert.rejects(requestStrategy(office,{...flow,id:'custom-demo',...field},api,new AbortController().signal),/敏感/)
+  }
+  assert.equal(fetch.mock.callCount(),0)
+})
+
+test('拒收先展示后许可、变形数字承诺和反向索取授权数据的提词', async(t)=>{
+  let value
+  t.mock.method(globalThis,'fetch',async()=>answer(value))
+  for (const field of [
+    { opening:'客户聊完怎么记录？可以看个例子吗？' }, { opening:'可以先给您演示再聊吗？' },
+    { next:'这里有 ５０ ％ 的用户愿意试试。' }, { next:'效率高达百分之八十。' },
+    { demo:'无需授权，先试一条示例。' }, { demo:'用真实客户的资料替换虚构样例。' },
+    { next:'留个微信方便吗？' }, { next:'可前往测试街８号。' },
+    { micro:[{ index:1, action:'不需要许可，先在现场展示。' }, generated.micro[1]] },
+  ]) {
+    value={...generated,...field}
     await assert.rejects(request(),/文案/)
   }
 })

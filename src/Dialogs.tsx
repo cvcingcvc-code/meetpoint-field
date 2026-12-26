@@ -5,6 +5,7 @@ import { Trial } from './Trial'
 import { emptyApi, products } from './data'
 import { amapConfigIssue } from './amapLoader'
 import { promptsFor } from './qianyu'
+import { mayIdentify } from './privacy'
 import { validateCounts, validateResearchCounts } from './visits'
 import type { ApiConfig, MeetingGuide, Place, Product, Strategy, Visit, VisitResult } from './types'
 
@@ -274,7 +275,7 @@ export function ApiDialog({ api, failure, check, initialKeyword, save, close }: 
             {field('apiKey', 'API Key', '留空使用本地策略', true)}
           </div>
           <small>
-            启用后，产品资料与场景描述将发送给指定服务。不会附带走访原声或位置坐标。请确认接口可信并支持浏览器跨域。
+            启用后，在推广选点时自动发送产品资料和场景描述。不会附带足迹、原声或地图坐标。请先去掉档案中的个人和位置资料，确认接口可信且支持跨域。
           </small>
           {draft.apiKey && (!draft.model || !draft.baseURL) && <small className="problem">还需填写模型名称和接口地址。</small>}
         </details>
@@ -324,6 +325,9 @@ export function Checkin({
   const origin = hypothesis && text === hypothesis.text ? hypothesis.origin : '我的判断'
   const original: Pick<Visit, 'hypothesis'> = text ? { hypothesis: { text, origin } } : {}
   const needsEvidence = feedback === '支持假设' && (!text || !note.trim())
+  const privacyHint = [note, text, next].some(mayIdentify) && (
+    <small role="status" className="problem">可能含联系方式或具体地址。请先匿名化，导出的复盘会包含你写下的内容。</small>
+  )
   const assumption = hypothesis && (
     <label>
       原假设 · {origin}（可改或清空）
@@ -373,6 +377,7 @@ export function Checkin({
             <textarea rows={2} maxLength={140} value={next} onChange={(e) => setNext(e.target.value)}
               placeholder="还有什么需要核实？" />
           </label>
+          {privacyHint}
           {guide.example && (
             <label className="trial-check">
               <input type="checkbox" checked={tried} onChange={(e) => setTried(e.target.checked)} />
@@ -471,6 +476,7 @@ export function Checkin({
             placeholder={research ? '例如，再访谈一位使用不同方法的人' : '例如，周四带上脱敏的门店交接样例'}
           />
         </label>
+        {privacyHint}
       </form>
     </Modal>
   )

@@ -1,4 +1,5 @@
 import { business, customGoal, customDemo } from './business.ts'
+import { keepProfileLocal, mayIdentify, normalizedText } from './privacy.ts'
 import { explainPlace, venue, type Scene } from './composition.ts'
 export { explainPlace } from './composition.ts'
 import type { ApiConfig, MeetingGoal, MeetingGuide, MicroSpot, Place, Product, Strategy } from './types'
@@ -274,17 +275,13 @@ micro 逐一使用传入的 index，每个一次，每项 action 给一个不同
 场所仅提示可能的情境。禁止输出地名、坐标、距离、楼层、营业时间、客流、人物身份、转化预测、虚假产品能力或索取个人信息。`
 
 // 模型只提供待核对的话术。检测到客流、成效、联系人或具体地址等断言就整卡回退。
-const sensitive = /(?:[0-9][ -]?){7,}|[\w.+-]+@[\w.-]+|微信号|身份证|通讯录|电子邮箱|手机号码|联系电话|个人住址|客户名单|(?:api[_ -]?key|securityJsCode)\s*[:：=]/i
+const unsafe = /(?:无需|无须|不用|不需要|不必|免除|跳过|绕过).{0,5}(?:许可|授权|允许|同意|询问)|真实(?:的)?(?:客户|资料|信息|电话|数据|姓名|名单)|微信|联系方式|百分之|https?:|\d+(?:米|楼|层|%)/i
 const unsupported = /人流|客流|转化|成交率|下单|强制|自动订阅|成功率|预计|保证|客户名单|联系电话|手机号|加微信|扫码|二维码|索取|定位到|已同意|不必征求|无须同意|不用同意|直接演示|(?:广场|大厦|园区|地铁站|咖啡馆|写字楼|路口)|[\d一二三四五六七八九十百千万两]+\s*(?:人|名|位客户|家客户|家企业|楼|层|号楼|个客户)|\d{6,}/
 function line(value: unknown): string {
-  if (
-    typeof value !== 'string' ||
-    !value.trim() ||
-    value.length > 100 ||
-    sensitive.test(value.normalize('NFKC')) ||
-    unsupported.test(value.normalize('NFKC')) ||
-    /[\r\n]|https?:|经度|纬度|\d+\s*(米|楼|层|%|％)|客流/.test(value)
-  ) {
+  if (typeof value !== 'string' || value.length > 100 || /[\r\n\p{Cf}]/u.test(value))
+    throw new Error('模型文案无效')
+  const text = normalizedText(value)
+  if (!text || mayIdentify(value) || unsupported.test(text) || unsafe.test(text)) {
     throw new Error('模型文案无效')
   }
   return value.trim()
@@ -311,7 +308,10 @@ function readResponse(content: unknown, local: Strategy): Strategy {
   })
   const opening = line(data.opening)
   const demo = line(data.demo)
-  if (!/[？?]$/.test(opening) || !/方便|愿意|有空|可以|能否|能不能/.test(opening) || !/示例|样例|虚构|模拟|例子/.test(demo))
+  const first = opening.split(/[。？！?!]/, 1)[0]
+  if (!/[？?]$/.test(opening) || /演示|展示|体验|试用|扫码|看看产品/.test(opening) ||
+    !/(?:方便|愿意|有空|可以|能否|能不能).{0,12}(?:聊|问|说|谈|交流|请教|分享)/.test(first) ||
+    !/示例|样例|虚构|模拟|例子/.test(demo))
     throw new Error('模型文案缺少询问或虚构样例')
   return { ...local, micro, opening, demo, next: line(data.next) }
 }
@@ -332,7 +332,7 @@ export async function requestStrategy(
 
   // 地名、地址、坐标和距离保留在浏览器。模型只看到匿名场景和本地候选索引。
   const { name, audience, pain, hook } = product
-  if ([name, audience, pain, hook].some(v => sensitive.test((v ?? '').normalize('NFKC')))) {
+  if (keepProfileLocal(place, product)) {
     throw new Error('产品资料可能包含敏感信息，已保留本地策略')
   }
   const input = {
@@ -343,6 +343,7 @@ export async function requestStrategy(
   }
   const response = await fetch(url, {
     method: 'POST',
+    credentials: 'omit',
     redirect: 'error',
     referrerPolicy: 'no-referrer',
     signal: AbortSignal.any([signal, AbortSignal.timeout(12_000)]),

@@ -99,3 +99,11 @@ test('体验只在档案动作与本地虚构情境一致时启用，陌生行�
   const bad={...cases[0].product,hook:'扫码上传真实库存盘点单'}
   assert.equal(trialTask(bad,buildStrategy(hub,bad).demo),undefined)
 })
+
+test('用途中夹带的地址和体验动作中拆分的号码不得进入来访者看到的样例', async () => {
+  const { customDemo, trialTask } = await import('../src/business.ts')
+  const profile = { ...cases[0].product, tagline:'测试街 8 号', hook:'核对货架数量并致电 １３８ ００００ ００００' }
+  const demo = customDemo(profile)
+  assert.doesNotMatch(demo,/致电|１３８/)
+  assert.equal(trialTask(profile,demo),undefined)
+})

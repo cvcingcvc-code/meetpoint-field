@@ -28,6 +28,7 @@ import { useLocal } from './useLocal'
 import { useAmap } from './useAmap'
 import { initialHypothesis, applyQuestion } from './validation'
 import { workKind } from './business'
+import { keepProfileLocal } from './privacy'
 import type { ApiConfig, Hypothesis, MeetingGoal, NextCheck, Place, Product, Strategy, Visit } from './types'
 
 type Dialog = 'api' | 'product' | 'compare' | 'match' | 'qianyu' | 'record' | 'practice' | 'simulate' | null
@@ -73,7 +74,9 @@ function App() {
     setDialog(next)
   }
   const local = useMemo(() => buildStrategy(place, product), [place, product])
-  const modelOn = !!product && purpose === 'pitch' && !!api.apiKey && !!local.micro.length
+  const requestedModel = !!product && purpose === 'pitch' && !!api.apiKey && !!local.micro.length
+  const privateProfile = requestedModel && keepProfileLocal(place, product)
+  const modelOn = requestedModel && !privateProfile
   const ready = modelOn && generated?.local === local
   const base = (ready && generated.result) || local
   const areaCard = useMemo(
@@ -100,7 +103,9 @@ function App() {
     : goal === '验证产品' || purpose === 'research'
       ? initialHypothesis(product, place, todayPlan.goal?.question) : undefined
   const card = useMemo(() => meetingAt(place, areaCard, focus), [place, areaCard, focus])
-  const ai = !modelOn
+  const ai = privateProfile
+    ? '档案含位置或敏感线索，已保留本地推断'
+    : !modelOn
     ? '本地推断'
     : !ready
       ? '模型生成中'
@@ -241,6 +246,8 @@ function App() {
     return () => clearTimeout(timer)
   }, [notice])
   useEffect(() => {
+    // 仅查阅足迹时不请求模型。回到相同档案和选点，沿用本次已有的结果。
+    if (daily || ready) return
     setGenerated(undefined)
     if (!product || !modelOn || (api.amapKey && place.source === 'demo' && map.status !== 'failed')) return
     const controller = new AbortController()
@@ -257,7 +264,7 @@ function App() {
       clearTimeout(timer)
       controller.abort()
     }
-  }, [local, api, place, product, modelOn, map.status])
+  }, [local, api, place, product, modelOn, map.status, daily, ready])
 
   function openApi(query = '') {
     setRequested(query)
@@ -265,6 +272,8 @@ function App() {
   }
   function configure(next: ApiConfig, keyword = '') {
     warn('')
+    if (next.apiKey !== api.apiKey || next.baseURL !== api.baseURL || next.model !== api.model)
+      setGenerated(undefined)
     const changed = next.amapKey !== api.amapKey || next.securityJsCode !== api.securityJsCode
     if (changed || map.status === 'failed') {
       const input = mapSearchText(keyword)

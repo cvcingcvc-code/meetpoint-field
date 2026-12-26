@@ -1,5 +1,6 @@
 import type { MeetingGoal, Product, WorkKind } from './types'
 import type { Scene } from './composition.ts'
+import { mayIdentify } from './privacy.ts'
 
 // 从业务字段找要请教的活动，绝不把痛点陈述当作受访者的答案。
 // 顺序按用途、名称、操作、痛点、角色逐项尝试，避免“培训店员盘点”只因角色是店员而被归错。
@@ -80,7 +81,7 @@ const privateOrSales = /\d{6,}|@|https?:|二维码|[微v]信|手机号|联系信
 // 陌生行业沿用档案里可辨认的短任务。不把问句、广告承诺、否定判断或隐私字段搬到开场。
 function subject(product: Product) {
   for (const value of [product.tagline, product.hook, product.name]) {
-    if (!value || privateOrSales.test(value)) continue
+    if (!value || privateOrSales.test(value) || mayIdentify(value)) continue
     const phrase = value.trim().split(/[，。！；、：,.!;:\n？?]/)[0]
       .replace(/^(?:帮助|帮|为|给).{1,10}?(?:完成|做好|管理|开展|处理|实现|记录)/, '')
       .replace(/^(?:用于|专注于|协助|完成|做好|进行|提升|简化|优化|一键|自动)/, '')
@@ -138,7 +139,7 @@ export function customGoal(work: Activity, goal: MeetingGoal, at: Scene, demo?: 
 
 export function customDemo(product: Product) {
   const hook = product.hook?.trim()
-  return !hook || privateOrSales.test(hook)
+  return !hook || privateOrSales.test(hook) || mayIdentify(hook)
     ? '只用虚构资料演示一个操作，请对方核对结果。'
     : `只用虚构样例演示“${hook}”，请对方核对一步结果。`
 }
@@ -152,7 +153,7 @@ export function workKind(product: Product) {
 export function trialTask(product: Product, example: string) {
   const kind = workKind(product)
   const action = product.hook?.trim()
-  if (!kind || !action || privateOrSales.test(action) || example !== customDemo(product)) return
+  if (!kind || !action || privateOrSales.test(action) || mayIdentify(action) || example !== customDemo(product)) return
   if (kind === 'inventory' && /核对|对照|盘点|比对|复点|清点/.test(action) && /货架|库存|商品|盘点/.test(action))
     return kind
   if (kind === 'onboarding' && /入职任务|试做.*(入职|工单)|新人.*(工单|任务)/.test(action))
