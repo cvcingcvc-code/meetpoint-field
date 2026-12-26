@@ -16,7 +16,7 @@ export function ProductMatch({ place, products, active, choose, close }: Props) 
   const cards = useRef<HTMLDivElement>(null)
   const rows = rankProducts(place, products)
   const source = place.source === 'demo' ? '模拟场所' : '高德周边检索 · ' + place.queriedAt
-  const hasPoints = rows.some(({ card }) => card.micro.length)
+  const hasPoints = rows.some(row => row.eligible)
   return (
     <Modal
       title="这里适合推什么"
@@ -25,17 +25,17 @@ export function ProductMatch({ place, products, active, choose, close }: Props) 
     >
       <p className={hasPoints ? 'note' : 'warning'}>
         {!hasPoints
-          ? '缺少可核实的候选点。先确认场所用途与接待许可，再决定带哪款产品。'
+          ? '场所依据不足，暂不排名。先确认场所用途与接待许可，再决定带哪款产品。'
           : rows.some((item) => item.tied)
-            ? '同分并列，按能约到的角色和想验证的问题选择。试访分只用于排序。'
-            : '同一批样本，按试访分排序。见面前请核实对方职责和场地许可。'}
+            ? '同分并列，按能约到的角色和想验证的问题选择。试访优先级只用于排序。'
+            : '同一批样本，按试访优先级排序。见面前请核实对方职责和场地许可。'}
       </p>
       {hasPoints && (
-        <div className="match-jump" role="group" aria-label="按试访分查看产品详情">
-          {rows.map(({ product, card, tied }, index) => (
+        <div className="match-jump" role="group" aria-label="按试访优先级查看产品详情">
+          {rows.map(({ product, card, tied, eligible }, index) => (
             <button
               key={product.id}
-              aria-label={`查看 ${product.name}，${tied ? '并列' : ''}${card.score} 分`}
+              aria-label={`查看 ${product.name}，${eligible ? (tied ? '并列' : '') + card.score + ' 分' : '待核实'}`}
               onClick={() => {
                 const target = cards.current?.children[index] as HTMLElement | undefined
                 target?.focus({ preventScroll: true })
@@ -43,7 +43,7 @@ export function ProductMatch({ place, products, active, choose, close }: Props) 
               }}
             >
               <span>{product.name}</span>
-              <b>{tied && '并列 '}{card.score} 分</b>
+              <b>{eligible ? (tied ? '并列 ' : '') + card.score + ' 分' : '待核实'}</b>
             </button>
           ))}
         </div>
@@ -53,10 +53,10 @@ export function ProductMatch({ place, products, active, choose, close }: Props) 
           <section key={product.id} className="match-card" tabIndex={-1} aria-label={product.name}>
             <div className="row">
               <h3><span style={{ backgroundColor: product.color }} />{product.name}</h3>
-              {hasPoints && <small>{tied && '并列'}第 {rank} 名</small>}
+              {rank && <small>{tied && '并列'}第 {rank} 名</small>}
             </div>
             <div className="match-score">
-              <b>{card.score} 分</b>
+              <b>{rank ? card.score + ' 分' : '待核实'}</b>
               <small>{card.evidence}</small>
             </div>
             <p>{card.people}</p>

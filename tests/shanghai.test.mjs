@@ -14,8 +14,8 @@ test('上海首站为模速空间，沙盘地点与真实导航隔离，原有�
   assert.ok(hub.rawPois.every((poi) => poi.lng == null && poi.lat == null))
   assert.ok(shanghai.length <= 4)
   assert.equal(new Set(shanghai.map((p) => p.x + ',' + p.y)).size, shanghai.length)
-  assert.equal(buildStrategy(shanghai.find((p) => p.id === 'sh-tech'), flow).score, 90)
-  assert.equal(buildStrategy(shanghai.find((p) => p.id === 'sh-expo'), flow).score, 85)
+  assert.equal(buildStrategy(shanghai.find((p) => p.id === 'sh-tech'), flow).score, 85)
+  assert.equal(buildStrategy(shanghai.find((p) => p.id === 'sh-expo'), flow).score, 79)
 })
 
 test('创业团队三类会面目标与调研问题各不相同，推广和调研共享许可边界', () => {

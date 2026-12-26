@@ -28,8 +28,8 @@ const office = {
   source: 'amap',
   radius: 500,
   poIs: [
-    { label: '写字楼/产业园', count: 4 },
-    { label: '餐饮', count: 16 },
+    { label: '写字楼/产业园', count: 1 },
+    { label: '咖啡茶饮', count: 1 },
   ],
   rawPois: [
     { name: '示例咖啡', type: '咖啡/茶饮', distance: 33, lng: 118.1234, lat: 30.4321 },
@@ -38,20 +38,26 @@ const office = {
 }
 
 test('产品与场景共同改变开场、优先点位和评分，餐饮配套不掩盖办公场所', () => {
-  const pitch = buildStrategy(office, flow)
-  const media = buildStrategy(office, voice)
-  const learn = buildStrategy(office, study)
+  // 分类和评分都从原始点生成，不再用与两条点位矛盾的汇总数字声称有 20 条。
+  const mixed = { ...office, rawPois: [
+    ...office.rawPois,
+    ...Array.from({length:3}, (_,i)=>({name:'其他商务楼'+i,type:'写字楼',distance:150+i})),
+    ...Array.from({length:15}, (_,i)=>({name:'餐饮配套'+i,type:'餐饮',distance:150+i})),
+  ] }
+  const pitch = buildStrategy(mixed, flow)
+  const media = buildStrategy(mixed, voice)
+  const learn = buildStrategy(mixed, study)
   assert.equal(pitch.micro[0].name, '示例商务楼')
   assert.equal(media.micro[0].name, '示例咖啡')
   assert.ok(pitch.score > media.score && media.score > learn.score)
   assert.match(media.demo, /音频/)
   assert.match(learn.demo, /学习卡/)
   assert.notEqual(media.opening, pitch.opening)
-  assert.match(pitch.evidence, /办公 4 处/)
+  assert.match(pitch.evidence, /办公 4 处、商业 16 处/)
   const campus = {
     ...office,
     poIs: [{ label: '高校/科研', count: 4 }],
-    rawPois: [{ name: '示例学校', type: '高校' }],
+    rawPois: Array.from({length:4},(_,i)=>({ name: '示例学校' + i, type: '高校' })),
   }
   assert.ok(buildStrategy(campus, study).score > learn.score)
   assert.notEqual(buildStrategy(campus, flow).opening, pitch.opening)
@@ -152,7 +158,7 @@ test('调研先问经历，不向受访者暗示痛点，且随产品和场景�
   assert.equal(survey.score, base.score)
   assert.match(survey.opening, /最近一次和客户聊完/)
   assert.doesNotMatch(survey.opening, /忘记|漏掉/)
-  const school = { ...office, poIs: [{ label: '高校', count: 4 }] }
+  const school = { ...office, poIs: [{ label: '高校', count: 4 }], rawPois: Array.from({length:4},(_,i)=>({name:'学校'+i,type:'高校'})) }
   assert.match(interview(school, flow, base).opening, /路演/)
   assert.match(interview(school, study, base).opening, /题型/)
   assert.match(interview(office, voice, base).opening, /对外介绍/)

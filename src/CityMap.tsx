@@ -17,7 +17,7 @@ import type { BaseStatus } from './amapSession'
 import { Modal } from './Dialogs'
 import { featuredPlace, mapSearchText, places, searchDemo } from './data'
 import { demoTrail } from './demoTrail'
-import { buildStrategy } from './strategy'
+import { explainPlace } from './strategy'
 import { recommendPlaces } from './recommend'
 import { markerStatus } from './visits'
 import type { Place, Product, Visit } from './types'
@@ -250,6 +250,7 @@ export function CityMap({
           <Streets />
           {markers.map((p, i) => {
             const active = p.id === place.id
+            const priority = product && explainPlace(p, product)
             const Icon = /科技|写字|创业/.test(p.type)
               ? Building2
               : /高校/.test(p.type)
@@ -275,7 +276,7 @@ export function CityMap({
                   </span>
                   <span className="pin-name">
                     {p.name}
-                    {product && <b>{buildStrategy(p, product).score}</b>}
+                    {priority?.eligible && <b aria-label={'试访优先级 ' + priority.score + ' 分'}>{priority.score}</b>}
                   </span>
                 </button>
                 <span className={'zone zone-' + i}>{p.district}</span>

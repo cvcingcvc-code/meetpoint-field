@@ -19,7 +19,8 @@ import {
 import { useMemo, useState } from 'react'
 import { CopyText, Modal } from './Dialogs'
 import { walkLink } from './spatial'
-import { buildStrategy, explainPlace } from './strategy'
+import { explainPlace } from './strategy'
+import type { recommendPlaces } from './recommend'
 import { buildReport, nextLabel, otherVisits, researchMetrics, reviewForVisit, summarize, summaryLines, visitLabel, visitMetrics } from './visits'
 import { summarizeWeek, buildWeeklyReport } from './weekly'
 import { Weekly } from './WeeklyPanel'
@@ -27,7 +28,7 @@ import type { MeetingGoal, MeetingGuide, Place, Product, Strategy, Visit } from 
 
 type PlanProps = {
   place: Place
-  suggested?: Place
+  ranking: ReturnType<typeof recommendPlaces>
   card: Strategy
   product?: Product
   guide?: MeetingGuide
@@ -45,7 +46,7 @@ type PlanProps = {
 }
 export function Plan({
   place,
-  suggested,
+  ranking,
   card,
   product,
   guide,
@@ -64,7 +65,8 @@ export function Plan({
   const focus = card.micro[index]
   const mapped = place.source === 'amap'
   const explanation = explainPlace(place, product)
-  const firstChoice = suggested?.id === place.id && explanation.direct
+  const firstChoice = ranking.best?.place.id === place.id && explanation.direct && !ranking.tied
+  const scope = mapped ? '本市最近查过的选点' : '同城模拟选点'
   return (
     <>
       <div className="scroll">
@@ -79,7 +81,7 @@ export function Plan({
               {mapped ? '高德周边检索 · ' + place.queriedAt : '模拟场所'} · {place.radius} m · {ai}
             </p>
           </div>
-          {product && (
+          {product && explanation.eligible && (
             <div className="rating" aria-label={'试访优先级 ' + card.score + ' 分'}>
               <b>
                 {card.score}
@@ -93,7 +95,7 @@ export function Plan({
         <details className="evidence">
           <summary>
             <span>
-              {place.poIs.map((p) => (
+              {explanation.categories.map((p) => (
                 <span className="chip" key={p.label}>
                   <i style={{ background: p.color }} />
                   {p.label} <b>{p.count}</b>
@@ -104,10 +106,33 @@ export function Plan({
               地图分析 <ChevronDown />
             </span>
           </summary>
-          <p>{card.evidence}{product && '。分数用于安排试访顺序，场所样本无法证明人群比例或转化率。'}</p>
+          <div className="analysis-body">
+            <b>{scope} · {ranking.rows.length} 个{ranking.scope && ' · ' + ranking.scope}</b>
+            {mapped && <small>仅限本次连接最近 6 个选点中的同城结果。未检索全市。</small>}
+            {product && <p>{ranking.compared} 个选点参与 {place.radius} m 试访排序。{ranking.mixedRadius && '不同半径分开看。'}
+              {ranking.tied && '同分并列，请按预约条件选择。'}</p>}
+            {product && explanation.eligible ? (
+              <>
+                <div className="score-parts">
+                  <span>客群匹配 <b>{explanation.fit}</b><small>/55</small></span>
+                  <span>样本支撑 <b>{explanation.support}</b><small>/30</small></span>
+                  <span>相关点位 <b>{explanation.options}</b><small>/15</small></span>
+                </div>
+                <p>{explanation.detail}。餐饮和茶饮各计 1，其他各计 5。相关权重 {explanation.matched}/{explanation.total}，
+                  按比例计匹配分{explanation.byTask && '，仅从产品用途推测再减半'}。支撑分取相关权重，最高 30。
+                  相关点位每处 5 分，最多 3 处。</p>
+              </>
+            ) : <p>{card.evidence}</p>}
+            <p>{explanation.limit}{explanation.counter}</p>
+            {product && <small>试访优先级只用于排顺序，不能说明客流、购买意愿或成交率。</small>}
+          </div>
           {place.address && <p>中心地址 · {place.address}</p>}
           {!!place.areas?.length && <p>高德返回的所在区域 · {place.areas.join('、')}</p>}
-          <small>{place.rawPois.map((p) => p.name).join('、')}</small>
+          {!!explanation.points.length && (
+            <small className="sample-names">
+              {mapped ? '本次返回' : '模拟样本'} · {explanation.points.map(p => p.name).join('、')}
+            </small>
+          )}
         </details>
         {lastVisit && (
           <p className="note">
@@ -213,7 +238,7 @@ export function Plan({
                     <div>
                       {mapped && item.address && <small>{item.address}</small>}
                       <p>
-                        {guide ? '确认场地许可后，约一个双方都方便的时间。' : item.reason + ' ' + item.action}
+                        {item.reason} {guide ? '确认场地许可后，约一个双方都方便的时间。' : item.action}
                       </p>
                       {mapped && item.lng != null && item.lat != null && (
                         <div className="spot-links">
@@ -264,35 +289,34 @@ export function Plan({
 
 export function Compare({
   place,
-  choices,
+  ranking,
   product,
   choose,
   close,
   verify,
 }: {
   place: Place
-  choices: Place[]
+  ranking: ReturnType<typeof recommendPlaces>
   product?: Product
   choose: (p: Place) => void
   close: () => void
   verify: (p: Place) => void
 }) {
-  const list = choices
-    .map((p) => ({ p, card: buildStrategy(p, product) }))
-    .sort((a, b) => b.card.score - a.card.score)
+  const { rows: list, scope, compared } = ranking
   return (
     <Modal
       title="区域对比"
       subtitle={
         (product?.name ?? '不带产品') +
         ' · ' +
-        (place.source === 'demo' ? '本市演示样本' : '最近查询的高德选点') +
-        (product ? '，按试访优先级排序。' : '，选择方便会面的地方。')
+        (place.source === 'demo' ? '本市演示样本' : '仅本市已查点') +
+        (scope ? ' · ' + scope : '') +
+        (product ? `，${compared} 处按 ${place.radius} m 试访优先级排序。` : '，选择方便会面的地方。')
       }
       close={close}
     >
       {list.length < 2 && <small>再点选一处地图位置，就能比较两地。</small>}
-      {list.map(({ card, p }) => (
+      {list.map(({ card, place: p, rank, tied, excluded, facts }) => (
         <div key={p.id} className="compare-item">
           <button onClick={() => choose(p)}>
             <div className="row">
@@ -300,12 +324,12 @@ export function Compare({
                 {p.name}
                 {place.id === p.id ? ' · 当前' : ''}
               </h3>
-              {product && <b>{card.score} 分</b>}
+              {product && <b>{rank ? (tied ? '并列 ' : '') + card.score + ' 分' : excluded}</b>}
             </div>
             <small>
-              {p.radius} m　{card.evidence}
+              {p.radius} m　{excluded === '半径不同' ? '可切到该点查看同半径选点' : card.evidence}
             </small>
-            <p>{card.people}</p>
+            <p>{facts.reason}</p>
           </button>
           {product && p.id !== place.id && (
             <button className="link" onClick={() => verify(p)}>

@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react'
 import { Crosshair, Minus, Plus } from 'lucide-react'
 import * as THREE from 'three'
-import { buildStrategy } from './strategy'
+import { explainPlace } from './strategy'
 import type { Place, Product, Visit } from './types'
 import './city3d.css'
 
@@ -558,6 +558,7 @@ export function City3D(props: Props) {
         ))}
       </svg>
       {markers.map((p) => {
+        const priority = product && explainPlace(p, product)
         const stops = trail?.flatMap((v, i) => (v.placeId === p.id ? [i + 1] : [])) ?? []
         return (
           <button
@@ -570,7 +571,7 @@ export function City3D(props: Props) {
           >
             {stops.length > 0 && <span>{stops.length > 3 ? `${stops.length}次` : stops.join(' · ')}</span>}
             {p.name}
-            {product && <b>{buildStrategy(p, product).score}</b>}
+            {priority?.eligible && <b aria-label={'试访优先级 ' + priority.score + ' 分'}>{priority.score}</b>}
           </button>
         )
       })}

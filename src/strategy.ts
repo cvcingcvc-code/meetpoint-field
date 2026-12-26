@@ -1,4 +1,6 @@
-import type { ApiConfig, MeetingGoal, MeetingGuide, MicroSpot, Place, Product, RawPoi, Strategy } from './types'
+import { explainPlace, venue, type Scene } from './composition.ts'
+export { explainPlace } from './composition.ts'
+import type { ApiConfig, MeetingGoal, MeetingGuide, MicroSpot, Place, Product, Strategy } from './types'
 
 // 场所类型只用于提出交流假设，不能测量人群分布。
 const contexts = {
@@ -58,86 +60,6 @@ const contexts = {
   },
 }
 
-type Scene = keyof typeof contexts
-
-function sceneFor(label: string): Scene {
-  if (/展会|展览|会展|展馆|展厅/.test(label)) return '展会'
-  if (/高校|大学|学院|科研|实验室|校园|图书馆/.test(label)) return '高校'
-  if (/咖啡|茶饮|商场|商圈|商店|便利店|商业街|购物|生活服务|餐饮|餐厅|超市/.test(label)) return '商业'
-  if (/写字楼|办公|产业园|科技园|商务楼|大厦|孵化|公司企业/.test(label)) return '办公'
-  if (/社区|小区|住宅|公寓/.test(label)) return '社区'
-  return '待核实'
-}
-
-function venue(poi: RawPoi): Scene {
-  const scene = sceneFor(poi.type)
-  return scene === '待核实' ? sceneFor(poi.name) : scene
-}
-
-function candidates(place: Place) {
-  const seen = new Set<string>()
-  return place.rawPois.filter((poi) => {
-    const name = poi.name.trim()
-    if (!name || seen.has(name) || /公厕|停车场|出入口|加油站|地铁站|公交站/.test(name)) return false
-    if (
-      poi.distance != null &&
-      (!Number.isFinite(poi.distance) || poi.distance < 0 || poi.distance > place.radius)
-    )
-      return false
-    seen.add(name)
-    return true
-  })
-}
-
-function dominantScene(place: Place, points: RawPoi[]) {
-  // 当高校、写字楼等周围有许多餐馆时，先用更能描述地段用途的类别。
-  const counts = new Map<Scene, number>()
-  for (const { label, count } of place.poIs) {
-    const scene = sceneFor(label)
-    if (scene !== '待核实' && Number.isInteger(count) && count > 0)
-      counts.set(scene, (counts.get(scene) ?? 0) + count)
-  }
-  if (!counts.size) {
-    for (const poi of points) {
-      const scene = venue(poi)
-      if (scene !== '待核实') counts.set(scene, (counts.get(scene) ?? 0) + 1)
-    }
-  }
-  const ordered = [...counts].sort((a, b) => b[1] - a[1])
-  return ordered.find(([scene]) => scene !== '商业') ?? ordered[0] ?? (['待核实', 0] as const)
-}
-
-const audienceRules: Record<Exclude<Scene, '待核实'>, RegExp> = {
-  办公: /销售|运营|研发|行政|采购|技术|财务|人力|项目经理|企业主|B2B|创业|创始人|程序员|工程师|产品经理|商务拓展|软件团队/i,
-  高校: /学生|高校|教师|教研|培训|老师|科研|教育|社团/,
-  商业: /店主|餐饮|商家|门店|商户|零售|品牌|市场|内容|自媒体/,
-  社区: /社区|物业|家政|街道|志愿者/,
-  展会: /展商|会展|活动|市场|品牌|销售|参展/,
-}
-
-function audienceMatches(scene: Scene, audience: string) {
-  return scene !== '待核实' && audienceRules[scene].test(audience)
-}
-
-// 解释与试访分使用相同的样本和规则，不能把场所类别翻译成真实客群或到访人数。
-export function explainPlace(place: Place, product?: Product) {
-  const points = candidates(place)
-  const [scene, count] = dominantScene(place, points)
-  if (!points.length || scene === '待核实') return {
-    supported: false, direct: false, sample: '样本不足',
-    reason: '没有足够的场所信息支持推荐。先核实位置与接待条件，或换一个选点。',
-  }
-  const direct = !!product && audienceMatches(scene, product.audience)
-  const sample = scene + '类 ' + count + ' 处'
-  const audience = product?.audience.trim().slice(0, 30)
-  const reason = !product
-    ? `有 ${count} 处${scene}类样本，适合先请教${contexts[scene].topic}的实际做法。`
-    : direct
-      ? `${count} 处${scene}类样本与「${audience}」的工作场景相符，可以先核实能否预约。`
-      : `样本中有 ${count} 处${scene}类场所，和「${audience || '目标客群'}」的关联还需核实。`
-  return { supported: true, direct, sample, reason }
-}
-
 const roles = {
   办公: ['负责客户跟进的销售或运营同事', '负责产品介绍的市场同事', '负责新人培训的同事'],
   高校: ['负责校企合作的创业团队成员', '负责社团宣传的同学', '准备练习题的大学生或助教'],
@@ -162,7 +84,7 @@ export function meetingAt(place: Place, card: Strategy, spot?: MicroSpot): Strat
   const selected = place.rawPois.find(p => p.name === spot.name)
   if (!selected) return card
   const kind = venue(selected)
-  const [scene] = dominantScene(place, candidates(place))
+  const { scene } = explainPlace(place)
   if (kind === scene) return card
   const venueHint = contexts[kind]
   const peak = kind === '商业'
@@ -244,17 +166,15 @@ function conversation(product: Product, scene: Scene, place: Place) {
   }
 }
 
-export function buildStrategy(place: Place, product?: Product): Strategy {
-  const points = candidates(place)
-  const [scene, count] = dominantScene(place, points)
+export function buildStrategy(place: Place, product?: Product, analysis = explainPlace(place, product)): Strategy {
+  const { points, scene, ordered, evidence, score, direct } = analysis
   const context = contexts[scene]
   const hub = isModelHub(place, scene) && points.length > 0
   if (!product) {
     // 不带产品时仅按场所与距离找会面点，界面不显示产品试访分。
-    const micro = points
-      .sort((a, b) => Number(venue(b) === scene) - Number(venue(a) === scene)
-        || (a.distance ?? Infinity) - (b.distance ?? Infinity))
+    const micro = ordered
       .slice(0, 3)
+      .map(({ poi }) => poi)
       .map(({ name, distance, lng, lat, estimated, address }) => ({
         name, distance, lng, lat, estimated, address,
         reason: '先核实这里是否方便坐下来聊几分钟。',
@@ -271,20 +191,12 @@ export function buildStrategy(place: Place, product?: Product): Strategy {
       question: '', opening: '', demo: '', next: '',
     }
   }
-  const audience = product.audience.trim()
   const visit = hub ? teamVisit(product) : undefined
   const { role, question, demo, next } = visit ?? conversation(product, scene, place)
-  const direct = (s: Scene) => audienceMatches(s, audience)
-  const priority = (poi: RawPoi) => {
-    const kind = venue(poi)
-    return (direct(kind) ? 2 : 0) + (kind === scene ? 1 : 0)
-  }
-  const micro: MicroSpot[] = points
-    .sort((a, b) => priority(b) - priority(a) || (a.distance ?? Infinity) - (b.distance ?? Infinity))
+  const micro: MicroSpot[] = ordered
     .slice(0, 3)
-    .map((poi, index) => {
+    .map(({ poi, kind, hit }, index) => {
       const { name, distance, lng, lat } = poi
-      const kind = venue(poi)
       const topic = contexts[kind].topic
       const test = [
         '问现有做法，再邀请体验。',
@@ -301,22 +213,15 @@ export function buildStrategy(place: Place, product?: Product): Strategy {
         reason:
           kind === '待核实'
             ? '场所类型不明，需实地确认。'
-            : `可从${topic}切入，验证${direct(kind) ? '目标客群是否有需求' : '能否接触到目标客群'}。`,
+            : hit
+              ? `${kind}类样本与档案相关，可从${topic}切入，先核实能否约到经办人。`
+              : `仅作备选会面点，场所用途是${topic}，需另行核实对象。`,
         action: (hub ? '先确认能否在场外公共区域会面。' : contexts[kind].ask) + test,
       }
     })
 
   const known = scene !== '待核实' && micro.length > 0
   const guidance = known ? context : contexts.待核实
-  const fit = known && audience ? (direct(scene) ? 55 : direct('商业') && scene === '办公' ? 35 : 15) : 0
-  const support = known ? Math.min(30, count * 5) : 0
-  const options = micro.length * 5
-  const score = fit + support + options
-  const evidence = known
-    ? `${scene} ${count} 处 · 客群匹配 ${fit} + 场景样本 ${support} + 候选点 ${options}`
-    : micro.length
-      ? `场所类型待核实，仅计候选点 ${options} 分`
-      : '缺少可核实点位，请扩大范围或换个位置。'
   return {
     score,
     tier: score >= 90 ? 'S' : score >= 75 ? 'A' : score >= 55 ? 'B' : 'C',
@@ -324,7 +229,7 @@ export function buildStrategy(place: Place, product?: Product): Strategy {
     micro,
     people: !known
       ? '线索不足，先核实场所用途和可接触的对象。'
-      : `${direct(scene) ? '优先约谈' : '先确认能否约到'}${role}，从${context.topic}切入。`,
+      : `${direct ? '优先约谈' : '先确认能否约到'}${role}，从${context.topic}切入。`,
     peak: hub ? '先预约，按双方确认的时间碰面' : guidance.when,
     risk: hub
       ? '先获得场地许可和本人同意，在场外公共区域会面。不堵门、不擅自摆展架或拉人进群。'
@@ -340,13 +245,17 @@ export function buildStrategy(place: Place, product?: Product): Strategy {
 // 同一批地点样本，只做本地计算。并列保留产品库顺序，不以其他指标暗中打破同分。
 export function rankProducts(place: Place, products: Product[]) {
   const rows = products
-    .map((product) => ({ product, card: buildStrategy(place, product) }))
-    .sort((a, b) => b.card.score - a.card.score)
+    .map((product) => {
+      const facts = explainPlace(place, product)
+      return { product, card: buildStrategy(place, product, facts), eligible: facts.eligible }
+    })
+    .sort((a, b) => Number(b.eligible) - Number(a.eligible) || (a.eligible ? b.card.score - a.card.score : 0))
   let rank = 0
   return rows.map((row, i) => {
+    if (!row.eligible) return { ...row, rank: undefined, tied: false }
     const same = rows[i - 1]?.card.score === row.card.score
     if (!same) rank = i + 1
-    return { ...row, rank, tied: same || rows[i + 1]?.card.score === row.card.score }
+    return { ...row, rank, tied: same || (rows[i + 1]?.eligible && rows[i + 1].card.score === row.card.score) === true }
   })
 }
 
@@ -441,7 +350,7 @@ export async function requestStrategy(
 
 // 先听受访者还原最近一次经历，避免从产品档案的痛点直接诱导答案。
 export function interview(place: Place, product: Product, base: Strategy): Strategy {
-  const [scene] = dominantScene(place, candidates(place))
+  const { scene } = explainPlace(place)
   const visit = base.micro.length > 0 && isModelHub(place, scene) ? teamVisit(product) : undefined
   const [subject, probe] =
     product.id === 'flowpilot'
@@ -491,7 +400,7 @@ export function meetingGuide(
   product?: Product,
   base = buildStrategy(place, product),
 ): MeetingGuide {
-  const [scene] = dominantScene(place, candidates(place))
+  const { scene } = explainPlace(place)
   const hub = base.micro.length > 0 && isModelHub(place, scene)
   if (goal === '了解行业') {
     const topic = hub ? '创业团队怎么把路演里的想法做成产品' : contexts[scene].topic

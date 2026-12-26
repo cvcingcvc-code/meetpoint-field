@@ -1,20 +1,25 @@
 import type { Poi, RawPoi, Point } from './types'
 
 const kinds: [RegExp, string, string][] = [
-  [/展览|会展|展厅|展馆/, '会展', '#976a31'],
+  [/展览|会展|展会|展厅|展馆/, '会展', '#976a31'],
   [/咖啡|茶饮|奶茶/, '咖啡茶饮', '#ae602c'],
-  [/高校|大学|学院|研究院|科研|实验室|图书馆/, '高校科研', '#4669a6'],
-  [/产业园|科技园|办公|写字楼|商务楼|公司企业|孵化/, '办公园区', '#156554'],
-  [/商场|商圈|购物|商业街|百货/, '商场购物', '#985970'],
+  [/高校|大学|学院|研究院|科研|实验室|图书馆|校园/, '高校科研', '#4669a6'],
+  [/产业园|科技园|办公|写字楼|商务楼|商务住宅;楼宇|公司企业|孵化|大厦/, '办公园区', '#156554'],
+  [/商场|商圈|购物|商业街|百货|商店|零售/, '商场购物', '#985970'],
   [/生活服务|便利店|超市/, '生活服务', '#406978'],
   [/社区|住宅|小区|公寓/, '社区住宅', '#568154'],
   [/餐厅|餐饮|饭店|小吃/, '餐饮', '#bb623c'],
 ]
+// 地图标签、推荐评分和候选点共用一个分类口径。先看返回类型，再用名称补缺。
+export function poiCategory(point: RawPoi) {
+  return kinds.find(([re]) => re.test(point.type)) ??
+    kinds.find(([re]) => re.test(point.name)) ?? [null, '其他', '#73807f'] as const
+}
+
 export function classify(points: RawPoi[]): Poi[] {
   const categories = new Map<string, Poi>()
   for (const point of points) {
-    const [, label, color] = kinds.find(([re]) => re.test(point.type)) ??
-      kinds.find(([re]) => re.test(point.name)) ?? [null, '其他', '#73807f']
+    const [, label, color] = poiCategory(point)
     const entry = categories.get(label) || { label, count: 0, color }
     entry.count++
     categories.set(label, entry)

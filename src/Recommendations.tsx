@@ -22,20 +22,22 @@ export function Recommendations({ ranking, place, product, spots, index, selectA
   useEffect(() => {
     if (rail.current) rail.current.scrollLeft = 0
   }, [product?.id, scope, place.city, mapped])
-  const caption = nearby ? '周边会面点' : !best ? '样本待核实'
-    : !product ? '候选地点' : best.facts.direct ? (tied ? '并列推荐' : '建议先去') : '可先探索'
-  const source = mapped ? nearby ? '高德样本' : '本市已查' : '模拟选点'
+  const caption = nearby ? '周边会面点' : !product ? '候选地点' : !best ? '样本待核实'
+    : tied ? '试访并列' : best.facts.direct ? '建议先去' : '可先探索'
+  const source = mapped ? '已查选点' : '模拟选点'
+  const area = place.city + (mapped ? ' · 已查' : ' · 全市')
   return (
     <section className="recommendations" aria-label="地点推荐">
       <div className="row">
         <h3><Compass />{caption}</h3>
-        <small>{nearby ? place.radius + ' m' : rows.length + ' 个'}{source}{mixedRadius ? ' · 半径不同' : ''}</small>
+        <small>{nearby ? place.radius + ' m · 高德样本' : rows.length + ' 个' + source}
+          {mixedRadius && <span> · 仅比 {place.radius} m</span>}</small>
         <div className="area-filter">
           <MapPin />
-          <span>{scope || place.city + ' · 全市'}</span>
+          <span>{scope || area}</span>
           <ChevronDown />
           <select aria-label="推荐范围" value={scope} onChange={(e) => selectArea(e.target.value)}>
-            <option value="">{place.city} · 全市</option>
+            <option value="">{area}</option>
             {districts.map(d => <option key={d} value={d}>{d}</option>)}
           </select>
         </div>
@@ -50,15 +52,18 @@ export function Recommendations({ ranking, place, product, spots, index, selectA
             </div>
           </button>
         )) : <p>未找到可核实的会面点。请在地图上另选一处或搜索地标。</p>
-          : rows.map(({ place: p, card, facts }, i) => (
+          : rows.map(({ place: p, card, facts, rank, excluded, tied: equal }, i) => (
             <button key={p.id} onClick={() => selectPlace(p)} aria-pressed={p.id === place.id}
               title={p.name + ' · ' + facts.reason}>
-              <span>{!product || !facts.supported ? <LocateFixed /> : rows.findIndex(row => row.card.score === card.score) + 1}</span>
+              <span>{rank ?? <LocateFixed />}</span>
               <div>
                 <b>{p.name}</b>
-                <small>{p.district}{product && facts.supported ? ' · ' + card.score + ' 分' : ''}</small>
+                <small>{mapped && mixedRadius ? p.radius + ' m' : p.district}
+                  {product && <span aria-label={rank ? '试访优先级 ' + card.score + ' 分' : excluded}>
+                    {' · ' + (rank ? (equal ? '并列 ' : '') + card.score + ' 分' : excluded)}
+                  </span>}</small>
               </div>
-              {i === 0 && product && !!best && !tied && <i aria-hidden="true" />}
+              {i === 0 && product && best?.facts.direct && !tied && <i aria-hidden="true" />}
             </button>
           ))}
       </div>

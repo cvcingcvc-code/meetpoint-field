@@ -269,3 +269,26 @@
   .near-map button small { font-size: 10px; }
   .base-notice { bottom: 54px; left: 8px; max-width: calc(100% - 64px); font-size: 12px; }
 }
+
+.analysis-body {
+  margin-block: 10px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: #f4f8f5;
+  color: #284d43;
+  font-size: 13px;
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+}
+.analysis-body small, .sample-names { display: block; overflow-wrap: anywhere; }
+.analysis-body p { margin-block: 6px; }
+.score-parts { display: flex; gap: 5px; flex-wrap: wrap; margin: 9px 0; }
+.score-parts span {
+  flex: 1 0 72px;
+  border-radius: 9px;
+  background: white;
+  padding: 6px 8px;
+  font-size: 12px;
+}
+.score-parts b { color: var(--green); font-size: 16px; }
+.score-parts small { display: inline; font-size: 11px; }

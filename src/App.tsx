@@ -529,7 +529,7 @@ function App() {
               place={place}
               card={card}
               guide={guide}
-              suggested={ranking.best?.place}
+              ranking={ranking}
               setGoal={switchGoal}
               product={product}
               changeProduct={() => product ? selectProduct() : open('product')}
@@ -575,7 +575,7 @@ function App() {
         <Compare
           place={place}
           product={product}
-          choices={choices}
+          ranking={ranking}
           choose={choose}
           close={close}
           verify={(p) => {
