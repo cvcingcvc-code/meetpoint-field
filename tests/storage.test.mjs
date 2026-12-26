@@ -64,3 +64,29 @@ test('见闻目的、体验自报和反馈标签决定复盘方向，原记录�
   assert.match(buildReport([validate]),/复盘（本地推断）/)
   assert.equal(validate.next,'')
 })
+
+test('旧推广存档中大于触达的线索或体验不产生超过 100% 的线索率，原键受保护',()=>{
+  const normal={...v,id:'normal',purpose:'pitch',reach:3,trials:3,leads:2}
+  const legacy={...normal,id:'legacy',purpose:undefined,reach:1,trials:1,leads:1}
+  const many={...normal,id:'many',purpose:'research',reach:1,evidenceCount:5}
+  const invalid=[{...normal,id:'x',leads:30},{...normal,id:'y',trials:40},{...legacy,id:'z',reach:0}]
+  const raw=JSON.stringify([normal,...invalid,legacy,many])
+  const archive=readArchive('field.visits',[],()=>raw)
+  assert.equal(archive.protected,true)
+  assert.equal(archive.raw,raw)
+  assert.deepEqual(archive.value.map(row=>row.id),['normal','legacy','many'])
+  const stats=summarize(archive.value)
+  assert.equal(stats.rate,75)
+  assert.equal(stats.research.evidenceCount,5)
+})
+
+test('损坏的实地坐标和未标明产品的推广不能进入轨迹与线索率',()=>{
+  const valid={...v,id:'sighting',productId:'',productName:''}
+  const real={...v,id:'geo',source:'amap',lat:97}
+  const orphan={...valid,id:'orphan',purpose:'pitch',reach:5,trials:1,leads:1}
+  const raw=JSON.stringify([v,valid,real,orphan])
+  const {value,protected:locked}=readArchive('field.visits',[],()=>raw)
+  assert.equal(locked,true)
+  assert.deepEqual(value.map(row=>row.id),['a','sighting'])
+  assert.equal(summarize(value).leads,0)
+})

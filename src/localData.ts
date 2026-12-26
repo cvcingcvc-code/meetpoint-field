@@ -21,7 +21,7 @@ function product(row: unknown): row is Product {
     ['id','name','tagline','pain','audience','hook','color'].every(k => typeof row[k] === 'string')
 }
 
-function count(value: unknown) {
+function count(value: unknown): value is number {
   return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0
 }
 
@@ -32,14 +32,18 @@ function visit(row: unknown): row is Visit {
   if (row.date !== undefined && typeof row.date !== 'string') return false
   if (row.source !== 'demo' && row.source !== 'amap') return false
   if (![row.lng, row.lat, row.x, row.y].every(Number.isFinite)) return false
+  if (typeof row.lat !== 'number' || Math.abs(row.lat) > 90 ||
+    typeof row.lng !== 'number' || Math.abs(row.lng) > 180) return false
   if (row.hypothesis !== undefined && !validHypothesis(row.hypothesis)) return false
   if (row.purpose === 'conversation')
     return (row.goal === '了解行业' || row.goal === '验证产品' || row.goal === '探讨合作')
       && (row.question === undefined || typeof row.question === 'string')
       && (row.tried === undefined || typeof row.tried === 'boolean')
-  if (!count(row.reach)) return false
+  if (typeof row.productId !== 'string' || !row.productId.trim() || !count(row.reach)) return false
+  // 调研由一人提供多条证据很正常。只有推广的体验或线索不能大于触达。
   if (row.purpose === 'research') return count(row.evidenceCount)
   return (row.purpose === 'pitch' || row.purpose === undefined) && count(row.trials) && count(row.leads)
+    && row.trials <= row.reach && row.leads <= row.reach
 }
 
 function validPlan(value: unknown) {
