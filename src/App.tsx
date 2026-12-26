@@ -226,6 +226,19 @@ function App() {
     if (place.source === 'amap') map.cancelQuery()
   }
   useEffect(() => {
+    // 在已打开的单文件服务中输入 #amap 只会改变片段，不会重新挂载应用。
+    // 仅展示配置入口，保护正在填写的表单和当前选点，不自动请求 SDK。
+    if (location.protocol === 'file:') return
+    const showSettings = () => {
+      if (location.hash !== '#amap' || document.querySelector('dialog[open]')) return
+      if (place.source === 'amap') map.cancelQuery()
+      setRequested(placeKeyword(featuredPlace))
+      setDialog('api')
+    }
+    window.addEventListener('hashchange', showSettings)
+    return () => window.removeEventListener('hashchange', showSettings)
+  }, [place.source, map.cancelQuery])
+  useEffect(() => {
     const tick = () => {
       const next = localDate()
       if (today !== next) {
