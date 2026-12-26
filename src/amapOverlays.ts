@@ -56,20 +56,25 @@ export function drawAmapOverlays(
     if (line) required.push(sdk.Polyline)
     if (required.some((member) => typeof member !== 'function')) throw new Error('缺少地图标记组件')
     if (Array.isArray(view)) {
-      // 仅合并同坐标的显示容器，保留每次打卡的编号、颜色和原始连线路径。
-      const groups = new Map<string, { point: Position; content: HTMLElement }>()
-      view.forEach(({ point, status }, index) => {
+      // 仅合并同坐标的显示容器。密集打卡改显次数，序号和原始连线路径仍可核对。
+      const groups = new Map<string, { point: Position; orders: number[] }>()
+      view.forEach(({ point }, index) => {
         const key = point.join(',')
         let group = groups.get(key)
         if (!group) {
-          const content = doc.createElement('span')
-          content.style.cssText = 'display:flex;flex-wrap:wrap;justify-content:center;width:max-content;max-width:180px'
-          group = { point, content }
+          group = { point, orders: [] }
           groups.set(key, group)
         }
-        group.content.append(badge(String(index + 1), colors[status]))
+        group.orders.push(index + 1)
       })
-      for (const { point, content } of groups.values()) mark(point, content)
+      for (const { point, orders } of groups.values()) {
+        const content = doc.createElement('span')
+        content.style.cssText = 'display:flex;flex-wrap:wrap;justify-content:center;width:max-content;max-width:180px'
+        content.title = '当日足迹 ' + orders.join('、')
+        if (orders.length > 3) content.append(badge(orders.length + '次', colors.none))
+        else for (const order of orders) content.append(badge(String(order), colors[view[order - 1].status]))
+        mark(point, content)
+      }
       if (line) {
         overlays.push(
           new sdk.Polyline({

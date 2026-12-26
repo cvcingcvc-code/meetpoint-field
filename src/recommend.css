@@ -365,6 +365,7 @@ details[open].evidence .formula-line button[aria-expanded=false] svg { transform
   .recommendations .row { margin-bottom: 2px; }
   .quick-analysis { min-height: 36px; }
   .with-recommendations .diagram .pin { transform: translate(-50%,-39px); }
+  .with-recommendations .diagram .marker[data-upper] .pin { transform: translate(-50%,-16px); }
 }
 
 /* 按地图返回类别展示样本名称，分数可逐类复算。 */

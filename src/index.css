@@ -729,7 +729,10 @@ input[type='search']::-webkit-search-cancel-button {
 }
 .number {
   position: absolute;
-  transform: translateY(-26px);
+  transform: translate(18px, -26px);
+  padding: 0 4px;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
   z-index: 4;
   background: #ab532b;
   color: white;
@@ -742,6 +745,7 @@ input[type='search']::-webkit-search-cancel-button {
   font-size: 11px;
   pointer-events: none;
 }
+.number[data-right] { transform: translate(calc(-100% - 18px), -26px); }
 .positive {
   background: var(--green);
 }

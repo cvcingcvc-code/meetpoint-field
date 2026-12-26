@@ -16,7 +16,7 @@ import {
 import type { BaseStatus } from './amapSession'
 import { Modal } from './Dialogs'
 import { featuredPlace, mapSearchText, places, searchDemo } from './data'
-import { demoTrail } from './demoTrail'
+import { demoTrail, groupTrail } from './demoTrail'
 import { explainPlace } from './strategy'
 import { recommendPlaces } from './recommend'
 import { markerStatus } from './visits'
@@ -206,6 +206,7 @@ export function CityMap({
   if (!visibleCities.includes(city)) visibleCities[2] = city
   const markers = places.filter((p) => p.city === city)
   const visible = demoTrail(trail, city)
+  const groups = groupTrail(visible)
   let caption = fallback
     ? '模拟数据 · 2D 示意图'
     : three
@@ -262,6 +263,7 @@ export function CityMap({
               <div
                 key={p.id}
                 className={'marker ' + (active ? 'selected' : '')}
+                data-upper={p.y < 33 || undefined}
                 style={{ left: p.x + '%', top: p.y + '%' }}
               >
                 {active && (
@@ -292,20 +294,18 @@ export function CityMap({
               />
             </svg>
           )}
-          {visible.map(({ visit: v, order }, i) => (
-            <span
-              key={v.id}
-              title={v.spotName}
-              className={'number ' + (markerStatus(v) !== 'none' ? 'positive' : '')}
-              style={{
-                top: v.y + '%',
-                left: v.x + '%',
-                marginLeft: 20 + visible.slice(0, i).filter(({ visit }) => visit.placeId === v.placeId).length * 18,
-              }}
-            >
-              {order}
-            </span>
-          ))}
+          {groups.map(({ entries, label, title }) => {
+            const first = entries[0].visit
+            const positive = entries.some(({ visit }) => markerStatus(visit) !== 'none')
+            return (
+              <span key={first.placeId} title={title} aria-label={first.areaName + ' · ' + title}
+                className={'number' + (positive ? ' positive' : '')}
+                data-right={first.x > 60 || undefined}
+                style={{ top: first.y + '%', left: first.x + '%' }}>
+                {label}
+              </span>
+            )
+          })}
         </div>
       )}
       {status !== 'loading' && (

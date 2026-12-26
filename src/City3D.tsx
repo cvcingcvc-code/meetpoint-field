@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react'
 import { Crosshair, Minus, Plus } from 'lucide-react'
 import * as THREE from 'three'
 import { explainPlace } from './strategy'
+import { demoTrail, groupTrail } from './demoTrail'
 import type { Place, Product, Visit } from './types'
 import './city3d.css'
 
@@ -338,6 +339,7 @@ function positionLabels(host: HTMLElement, points: Coordinate[], width: number, 
 
 export function City3D(props: Props) {
   const { markers, place, product, trail, choose } = props
+  const groups = groupTrail(demoTrail(trail, place.city))
   const root = useRef<HTMLDivElement>(null)
   const actions = useRef<Controls | null>(null)
   const current = useRef(props)
@@ -559,7 +561,7 @@ export function City3D(props: Props) {
       </svg>
       {markers.map((p) => {
         const priority = product && explainPlace(p, product)
-        const stops = trail?.flatMap((v, i) => (v.placeId === p.id ? [i + 1] : [])) ?? []
+        const stops = groups.find(group => group.entries[0].visit.placeId === p.id)
         return (
           <button
             key={p.id}
@@ -569,7 +571,7 @@ export function City3D(props: Props) {
             aria-pressed={p.id === place.id}
             onClick={() => choose(p)}
           >
-            {stops.length > 0 && <span>{stops.length > 3 ? `${stops.length}次` : stops.join(' · ')}</span>}
+            {stops && <span title={stops.title}>{stops.label}</span>}
             {p.name}
             {priority?.eligible && <b aria-label={'试访优先级 ' + priority.score + ' 分'}>{priority.score}</b>}
           </button>

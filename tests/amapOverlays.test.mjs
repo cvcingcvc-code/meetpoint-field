@@ -186,3 +186,14 @@ test('同楼保留独立按钮，其他标记双事件只选一次，重绘后�
   assert.deepEqual(removed,created)
   assert.ok(!a.click && !c.click && !b.click && !other.click)
 })
+
+test('同一实地点位的多条模拟打卡显示总数和序号，不让标记随打卡次数无限增高',()=>{
+  const {draw,created}=fixture()
+  const same=Array.from({length:30},()=>route[0])
+  draw(same)
+  assert.equal(created.length,1)
+  const content=created[0].options.content
+  assert.equal(content.children.length,1)
+  assert.equal(content.children[0].textContent,'30次')
+  assert.match(content.title,/1、2、3.*29、30/)
+})
