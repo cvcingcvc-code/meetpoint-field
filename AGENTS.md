@@ -27,10 +27,10 @@ MeetPoint AI（见一面 · AI 线下破冰罗盘）服务于 AI 产品的线下
 ## 工程边界
 
 - 技术栈使用 React、Vite、TypeScript、Tailwind CSS 和 lucide-react。
-- MVP 采用零后端架构。产品档案、作战卡缓存与足迹保存在浏览器 localStorage。
+- MVP 采用零后端架构。产品档案、演示选点、笔记、计划与足迹保存在浏览器 localStorage。高德查询缓存只在当前连接内短时复用。
 - 未配置 API 时必须可用 Demo Mode，演示数据需要覆盖杭州、上海、北京等典型地段。
 - 配置高德 JS API 2.0 Key 后，通过动态加载 AMap，支持搜索、拖拽、点击、逆地理编码和周边 POI 检索。
-- 大模型调用使用 OpenAI 兼容接口。所有密钥仅保存在当前浏览器 localStorage，不写入仓库和日志。
+- 大模型调用使用 OpenAI 兼容接口。连接凭据只驻留当前页面内存，刷新清除，不写入 localStorage、仓库、前端环境变量、截图或日志。
 
 ## 代码规范
 

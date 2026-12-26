@@ -10,6 +10,7 @@ test('空配置静默演示，缺任一项或非 HTTP(S) 页面提示回退，�
     [config.amapKey, undefined, 'http:', /不完整/],
     [config.amapKey, ' ', 'https:', /不完整/],
     ['', config.securityJsCode, 'http:', /不完整/],
+    [config.amapKey, config.amapKey.trim(), 'https:', /不能填同一个值/],
     [config.amapKey, config.securityJsCode, 'file:', /HTTP/],
   ]) {
     const { host, load, ready, fallback, timers } = browser(protocol)

@@ -158,3 +158,30 @@ test('调研先问经历，不向受访者暗示痛点，且随产品和场景�
   assert.match(interview(office, voice, base).opening, /对外介绍/)
   assert.match(base.opening, /客户说/)
 })
+
+test('更换会面点单独调整时间和风险，不改变分析数据、区域客群和排名', async()=>{
+  const {meetingAt}=await import('../src/strategy.ts')
+  const card=buildStrategy(office,flow)
+  const selected=meetingAt(office,card,card.micro[1])
+  assert.equal(selected.score,card.score)
+  assert.equal(selected.evidence,card.evidence)
+  assert.equal(selected.micro,card.micro)
+  assert.match(selected.risk,/商户许可/)
+  assert.match(selected.risk,/闸机/)
+  assert.match(selected.peak,/高峰/)
+  assert.equal(meetingAt(office,card,card.micro[0]),card)
+  assert.doesNotMatch(card.risk,/商户/)
+})
+
+test('模型输出包含无来源的地点、客流、成效、索取联系方式或绕过同意时拒收整张卡', async(t)=>{
+  let value
+  t.mock.method(globalThis,'fetch',async()=>answer(value))
+  for(const next of ['附近每天有三百人经过','到某某大厦集合','可以保证转化','客户已同意','请直接演示','请加微信']) {
+    value={...generated,next}
+    await assert.rejects(request(),/文案/)
+  }
+  value={...generated,demo:'拿最近的客户表格操作。'}
+  await assert.rejects(request(),/虚构样例/)
+  value={...generated,opening:'现在开始体验。'}
+  await assert.rejects(request(),/文案/)
+})

@@ -100,8 +100,10 @@ test('明确的候选或坐标不符的旧足迹不能因与中心同名而定�
   for (const visit of [{ ...original, spotKind: 'candidate' }, { ...original, lng: spot.lng }]) {
     const target = visitDestination(visit, 'pitch')
     assert.equal(restoreSelection(target, place, []), null)
-    const sameName = [{ ...spot, name: place.name }]
-    assert.equal(restoreSelection(target, place, sameName).spotName, place.name)
+    const moved = { ...spot, name: place.name }
+    assert.equal(restoreSelection(target, place, [moved]), null)
+    const exact = { ...moved, lng: visit.lng, lat: visit.lat }
+    assert.equal(restoreSelection(target, place, [exact]).spotName, place.name)
   }
 })
 
@@ -150,4 +152,24 @@ test('后发查询优先，已过期或主动取消的成功、失败回调均�
   await cancelled.done
   assert.equal(busy, false)
   assert.deepEqual(events, ['新选点'])
+})
+
+test('同名候选发生位移时不重定向足迹，也不算完成原计划。旧计划仍按名称恢复', async()=>{
+  const { planProgress, readPlan } = await import('../src/planning.ts')
+  const current = makeStop(place, spot.name, card.peak, spot)
+  const plan = readPlan({ stops:[current] }, 'amap')
+  assert.deepEqual(current.spotPoint,{lng:spot.lng,lat:spot.lat})
+  const moved = { ...spot, lng: spot.lng + 0.002 }
+  const visit = { ...legacy, spotKind:'candidate' }
+  const target = visitDestination(visit,'research')
+  for (const dest of [planDestination(current), target]) {
+    assert.equal(restoreSelection(dest,place,[moved]),null)
+    assert.equal(restoreSelection(dest,place,[spot]).spotName,spot.name)
+  }
+  assert.equal(restoreSelection(planDestination(stop),place,[moved]).spotName,spot.name)
+  const other = {...visit,lng:moved.lng}
+  assert.equal(planProgress(plan,[other]).completed,0)
+  assert.equal(planProgress(plan,[other]).visited.size,1)
+  assert.equal(planProgress(plan,[other,visit]).completed,1)
+  assert.equal(planProgress(plan,[other,visit]).visited.size,2)
 })

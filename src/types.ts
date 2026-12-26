@@ -18,8 +18,8 @@ export type ApiConfig = {
 
 export type Poi = { label: string; count: number; color: string }
 export type Point = { lng: number; lat: number }
-export type RawPoi = Partial<Point> & { name: string; type: string; address?: string; distance?: number }
-export type MicroSpot = Partial<Point> & { name: string; distance?: number; reason: string; action: string }
+export type RawPoi = Partial<Point> & { name: string; type: string; address?: string; distance?: number; estimated?: boolean }
+export type MicroSpot = Omit<RawPoi, 'type'> & { reason: string; action: string }
 export type Place = Point & {
   id: string
   name: string
@@ -34,7 +34,10 @@ export type Place = Point & {
   radius: number
   warning?: string
   address?: string
+  areas?: string[]
   queriedAt?: string
+  districtVerified?: boolean
+  nearbyFailed?: boolean
 }
 
 export type Strategy = {
@@ -43,18 +46,31 @@ export type Strategy = {
   people: string
   peak: string
   micro: MicroSpot[]
+  question: string
   opening: string
+  followUp?: string
   risk: string
   evidence: string
   demo: string
   next: string
 }
 
-export type VisitResult =
-  | { purpose: 'pitch'; trials: number; leads: number }
-  | { purpose: 'research'; evidenceCount: number }
+export type MeetingGoal = '了解行业' | '验证产品' | '探讨合作'
+export type MeetingGuide = {
+  goal: MeetingGoal
+  opening: string
+  followUp: string
+  recap: string
+  example?: string
+}
 
-type LegacyResult = { purpose?: undefined; trials: number; leads: number }
+// 一条见闻无需推算触达、线索或需求证据，体验也只由走访者手动确认。
+export type VisitResult =
+  | { purpose: 'pitch'; reach: number; trials: number; leads: number }
+  | { purpose: 'research'; reach: number; evidenceCount: number }
+  | { purpose: 'conversation'; goal: MeetingGoal; question?: string; tried?: boolean }
+
+type LegacyResult = { purpose?: undefined; reach: number; trials: number; leads: number }
 
 export type Visit = Point & (VisitResult | LegacyResult) & {
   id: string
@@ -71,7 +87,6 @@ export type Visit = Point & (VisitResult | LegacyResult) & {
   district: string
   x: number
   y: number
-  reach: number
   feedback: string
   note: string
   opening: string

@@ -1,9 +1,12 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { ArrowUpRight, Check, Copy, FileText, MapPin, Plus, X } from 'lucide-react'
+import { ArrowUpRight, Check, Copy, FileText, MapPin, MessageCircle, Plus, X } from 'lucide-react'
+import { dialogueScript, invitation } from './conversation'
+import { Trial } from './Trial'
 import { emptyApi, products } from './data'
+import { amapConfigIssue } from './amapLoader'
 import { promptsFor } from './qianyu'
 import { validateCounts, validateResearchCounts } from './visits'
-import type { ApiConfig, Place, Product, Strategy, Visit, VisitResult } from './types'
+import type { ApiConfig, MeetingGuide, Place, Product, Strategy, Visit, VisitResult } from './types'
 
 type Close = { close: () => void }
 export function Modal({
@@ -96,7 +99,7 @@ export function ProductDialog({
   custom,
   save,
   close,
-}: Close & { product: Product; custom: Product[]; save: (p: Product) => void }) {
+}: Close & { product?: Product; custom: Product[]; save: (p?: Product) => void }) {
   const [draft, edit] = useState<Product | null>(null)
   const fields = [
     ['name', '产品名称', '例：回访助手'],
@@ -107,23 +110,33 @@ export function ProductDialog({
   ] as const
   return (
     <Modal
-      title={draft ? '产品档案' : '今天推广什么？'}
-      subtitle="切换产品后，地图上的推荐顺序和开场问题会一起更新。"
+      title={draft ? '产品档案' : '这次带产品吗？'}
+      subtitle={draft ? '填写产品资料，方便在不同地点准备提问和体验。' : '受 2050 大会启发，带着一个问题去见人。产品可以不选。'}
       close={close}
     >
       {!draft ? (
         <>
+          <div className="product-option">
+            <button onClick={() => save()}>
+              <span className="avatar"><MessageCircle /></span>
+              <span>
+                <b>不带产品</b>
+                <small>聊聊行业或合作，记下一条新发现</small>
+              </span>
+              {!product && <Check />}
+            </button>
+          </div>
           {[...products, ...custom].map((p) => (
             <div key={p.id} className="product-option">
               <button onClick={() => save(p)}>
-                <span className="avatar" style={{ background: p.color }}>
+                <span className="avatar" style={{ backgroundColor: p.color }}>
                   {p.name[0]}
                 </span>
                 <span>
                   <b>{p.name}</b>
                   <small>{p.tagline}</small>
                 </span>
-                {p.id === product.id && <Check />}
+                {p.id === product?.id && <Check />}
               </button>
               <button className="link" onClick={() => edit({ ...p, id: custom.includes(p) ? p.id : '' })}>
                 {custom.includes(p) ? '编辑' : '套用'}
@@ -175,8 +188,23 @@ export function ProductDialog({
   )
 }
 
-export function ApiDialog({ api, save, close }: Close & { api: ApiConfig; save: (a: ApiConfig) => void }) {
+export function ApiDialog({ api, failure, check, initialKeyword, save, close }: Close & {
+  api: ApiConfig
+  failure: string
+  check: string
+  initialKeyword: string
+  save: (a: ApiConfig, query?: string) => void
+}) {
   const [draft, set] = useState(api)
+  const [query, setQuery] = useState(initialKeyword)
+  if (location.protocol === 'file:') {
+    return (
+      <Modal title="离线演示" subtitle="本地文件仅使用演示地图和本地策略。" close={close}>
+        <p>连接高德和模型服务，请通过已获准的 HTTP(S) 地址打开页面。</p>
+        <button className="primary full" onClick={close}>继续演示</button>
+      </Modal>
+    )
+  }
   const field = (name: keyof ApiConfig, label: string, hint: string, secret = false) => (
     <label>
       {label}
@@ -189,41 +217,67 @@ export function ApiDialog({ api, save, close }: Close & { api: ApiConfig; save: 
       />
     </label>
   )
-  const incomplete = draft.apiKey && (!draft.model || !draft.baseURL)
+  const issue = amapConfigIssue(draft)
+  const sameMap = draft.amapKey === api.amapKey && draft.securityJsCode === api.securityJsCode
+  const retry = !!(sameMap && failure && draft.amapKey)
+  const showTarget = !api.amapKey || !sameMap || !!failure
+  const incomplete = !!issue || !!(draft.apiKey && (!draft.model || !draft.baseURL))
+    || !!(showTarget && draft.amapKey && !query.trim())
   return (
     <Modal
       title="连接服务"
-      subtitle="密钥仅在当前页面内存中使用，刷新即清除。请使用限制域名或额度的测试密钥。"
+      subtitle="密钥只存于本页内存，刷新即清除。请用受限的测试凭据，不要发到聊天里。"
       close={close}
     >
       <form
         onSubmit={(e) => {
           e.preventDefault()
-          save(draft)
+          if (!incomplete) save(draft, query)
         }}
       >
         <h3>高德地图 · JS API 2.0</h3>
-        {field('amapKey', 'Web 端 Key', '留空使用城市示意图', true)}
-        {field('securityJsCode', '安全密钥 securityJsCode', '与 Web 端 Key 配对', true)}
-        <small>
-          两项留空或只填一项时使用演示地图。连接高德需同时填写两项，并从白名单内的 HTTP(S)
-          地址打开。高德会收到搜索词和选点坐标。
-        </small>
-        <h3>可选 · 兼容 Chat Completions 的模型</h3>
-        {field('baseURL', '接口地址', 'https://服务域名/v1')}
-        <div className="columns">
-          {field('model', '模型名称', '服务商提供的模型 ID')}
-          {field('apiKey', 'API Key', '留空使用本地策略', true)}
+        {check && sameMap && (
+          <div className="map-check">
+            <p className={failure ? 'warning' : ''} role="status">{check}</p>
+            <CopyText value={'见一面 · 高德 JS API 2.0\n' + check} label="复制检测结果" />
+          </div>
+        )}
+        <div className="map-setup">
+          <p>当前主机 <b>{location.hostname}</b>，请核对高德域名白名单。</p>
+          {showTarget && <p>连接后先在高德搜索「{query.trim() || '请填写地点'}」。</p>}
         </div>
+        {showTarget && <label>首查地点
+          <input value={query} maxLength={80} onChange={(e) => setQuery(e.target.value)}
+            placeholder="输入城市、区名和地标，支持全国搜索" autoComplete="off" />
+        </label>}
+        {field('amapKey', 'Web 端 Key', '高德控制台 → 应用管理 → 我的应用', true)}
+        {field('securityJsCode', '安全密钥 securityJsCode', '在同一条 Web 端 Key 下查看', true)}
+        {issue && <p className="warning" role="alert">{issue}</p>}
+        <details className="map-help">
+          <summary>在哪里找安全密钥？</summary>
+          <p>打开高德开放平台控制台，进入「应用管理 → 我的应用」，展开你的应用。找到「Web 端（JS API）」这一行，在同一行查看 Key 和安全密钥。两项分别填写，不要带上字段名。</p>
+        </details>
         <small>
-          启用后，产品资料与场景描述将发送给指定服务。不会附带走访原声或位置坐标。请确认接口可信并支持浏览器跨域。
+          两项都留空可继续演示。请选「Web 端（JS API）」，Web 服务 Key 不能代替安全密钥。高德会收到搜索词和选点坐标。
         </small>
+        <details className="model-settings" open={!!api.apiKey}>
+          <summary>可选 · 模型设置（地图无需填写）</summary>
+          {field('baseURL', 'Chat Completions 接口地址', 'https://服务域名/v1')}
+          <div className="columns">
+            {field('model', '模型名称', '服务商提供的模型 ID')}
+            {field('apiKey', 'API Key', '留空使用本地策略', true)}
+          </div>
+          <small>
+            启用后，产品资料与场景描述将发送给指定服务。不会附带走访原声或位置坐标。请确认接口可信并支持浏览器跨域。
+          </small>
+          {draft.apiKey && (!draft.model || !draft.baseURL) && <small className="problem">还需填写模型名称和接口地址。</small>}
+        </details>
         <div className="actions">
           <button type="button" className="secondary" onClick={() => save(emptyApi)}>
             清除配置
           </button>
-          <button className="primary" disabled={!!incomplete}>
-            应用配置
+          <button className="primary" disabled={incomplete}>
+            {retry ? '重新连接高德' : '应用配置'}
           </button>
         </div>
       </form>
@@ -231,37 +285,98 @@ export function ApiDialog({ api, save, close }: Close & { api: ApiConfig; save: 
   )
 }
 
-export type Entry = Pick<Visit, 'reach' | 'feedback' | 'note' | 'next'> & VisitResult
+export type Entry = Pick<Visit, 'feedback' | 'note' | 'next'> & VisitResult
+
+type CheckinProps = Close & {
+  place: Place
+  point: string
+  productName: string
+  purpose: Entry['purpose']
+  guide?: MeetingGuide
+  save: (entry: Entry) => void
+}
+
 export function Checkin({
   place,
   point,
+  productName,
   purpose,
+  guide,
   save,
   close,
-}: Close & { place: Place; point: string; purpose: Entry['purpose']; save: (entry: Entry) => void }) {
+}: CheckinProps) {
   const [counts, setCounts] = useState(['', '0', '0'])
-  const [feedback, setFeedback] = useState('暂无反馈')
+  const [feedback, setFeedback] = useState(guide ? '新发现' : '暂无反馈')
   const [note, setNote] = useState('')
   const [next, setNext] = useState('')
+  const [tried, setTried] = useState(false)
+  const subtitle = (place.source === 'demo' ? '演示记录 · ' : '高德选点 · ') +
+    (place.name === point ? point : place.name + ' / ' + point)
+  if (purpose === 'conversation') {
+    if (!guide) return null
+    return (
+      <Modal title="记下见闻" subtitle={subtitle + ' · ' + productName + ' · ' + guide.goal} close={close}>
+        <p className="note">{guide.recap}</p>
+        <form onSubmit={(e) => {
+          e.preventDefault()
+          if (note.trim()) save({
+            purpose, goal: guide.goal, question: guide.followUp, feedback, note: note.trim(), next: next.trim(),
+            ...(guide.example && tried ? { tried: true } : {}),
+          })
+        }}>
+          <label>
+            现场反馈
+            <select value={feedback} onChange={(e) => setFeedback(e.target.value)}>
+              {['新发现', '反例', '现有做法够用', '愿意再聊', '当下没空', '明确拒绝'].map((tag) => (
+                <option key={tag}>{tag}</option>
+              ))}
+            </select>
+          </label>
+          <label>
+            {feedback === '反例' ? '这条反例说明了什么？' : '一条新发现'}
+            <textarea
+              required rows={3} maxLength={320} value={note} onChange={(e) => setNote(e.target.value)}
+              placeholder="只记具体经历或匿名原话，隐去人名和联系方式"
+            />
+          </label>
+          <label>
+            下一步（可选）
+            <textarea rows={2} maxLength={140} value={next} onChange={(e) => setNext(e.target.value)}
+              placeholder="还有什么需要核实？" />
+          </label>
+          {guide.example && (
+            <label className="trial-check">
+              <input type="checkbox" checked={tried} onChange={(e) => setTried(e.target.checked)} />
+              对方自愿完成了 30 秒体验
+            </label>
+          )}
+          <small>只保存见闻，不计入推广或调研数字。分享前请去掉身份信息。</small>
+          <button disabled={!note.trim()} className="primary full">
+            <MapPin /> 保存到今日足迹
+          </button>
+        </form>
+      </Modal>
+    )
+  }
   const research = purpose === 'research'
   const fields = research ? ['触达人数', '需求证据条数'] : ['触达人数', '体验人数', '有效线索']
   const [reach, trialsOrEvidence, leads] = counts.map((n) => (n.trim() === '' ? NaN : Number(n)))
   const result: VisitResult = research
-    ? { purpose, evidenceCount: trialsOrEvidence }
-    : { purpose, trials: trialsOrEvidence, leads }
+    ? { purpose, reach, evidenceCount: trialsOrEvidence }
+    : { purpose, reach, trials: trialsOrEvidence, leads }
   const problem = research
     ? validateResearchCounts(reach, trialsOrEvidence)
     : validateCounts(reach, trialsOrEvidence, leads)
   return (
     <Modal
       title={research ? '记录市场调研' : '记录推广体验'}
-      subtitle={(place.source === 'demo' ? '演示记录 · ' : '') + place.name + ' / ' + point}
+      subtitle={subtitle}
       close={close}
     >
       <form
         onSubmit={(e) => {
           e.preventDefault()
-          if (!problem) save({ reach, ...result, feedback, note: note.trim(), next: next.trim() })
+          if (!problem) save({ ...result, feedback, note: note.trim(), next: next.trim() })
         }}
       >
         <div className="columns">
@@ -297,6 +412,7 @@ export function Checkin({
               '暂无反馈',
               '愿意再聊',
               research ? '现有做法够用' : '希望试用',
+              ...(research ? ['反例'] : []),
               '场景不符',
               '当下没空',
               '场地受限',
@@ -384,26 +500,68 @@ export function Qianyu({
 
 export function Rehearsal({
   card,
+  guide,
+  product,
+  context,
   close,
   record,
+  simulate,
   research,
-}: Close & { card: Strategy; research: boolean; record: () => void }) {
+}: Close & {
+  card: Strategy; guide?: MeetingGuide; product?: Product; context: string
+  research: boolean; record: () => void; simulate: () => void
+}) {
+  const [trial, set] = useState<'waiting' | 'active' | 'done'>('waiting')
+  const afterTrial = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (trial !== 'done') return
+    afterTrial.current?.focus({ preventScroll: true })
+    afterTrial.current?.scrollIntoView({ block: 'center' })
+  }, [trial])
+  const { opening, question, trial: example } = dialogueScript(card, product, guide)
+  const prompts = [
+    ['一句开场', opening],
+    ['一个追问', question],
+    [guide ? '复盘提示' : research ? '寻找反例' : '听完再问',
+      guide?.recap ?? (research ? card.next : '什么情况下，您觉得原来的办法就够用？')],
+  ]
   return (
-    <Modal title="见面提词卡" subtitle="先听回答，再决定是否演示。对方不方便时就到这里。" close={close}>
-      {[
-        ['先问一句', card.opening],
-        [research ? '追问具体做法' : '获得同意，演示 30 秒', card.demo],
-        [research ? '寻找反例' : '邀请下一步', card.next],
-      ].map(([label, body]) => (
+    <Modal title={trial === 'active' ? '一起试试看' : '见面提词卡'} close={close}
+      subtitle={trial === 'active' ? '可以随时结束。不会保存试用操作。' : context + (guide ? ' · ' + guide.goal : '')}>
+      {trial !== 'active' && <div className="row rehearsal-top">
+        <small>现在不方便，可以改天再聊。</small>
+        <button className="link" onClick={simulate}>先预演</button>
+      </div>}
+      {trial !== 'active' && prompts.map(([label, body]) => (
         <div className="cue" key={label}>
           <small>{label}</small>
           <p>{body}</p>
         </div>
       ))}
+      {example && product && (
+        <div className="trial-reveal">
+          {trial === 'active' ? (
+            <Trial product={product} example={example} stop={() => set('done')} />
+          ) : (
+            <>
+              {trial === 'done' && <div className="after-trial" role="status" ref={afterTrial} tabIndex={-1}>
+                <b>体验已结束</b>
+                <p>和您上次的做法相比，哪一步让您不想用？</p>
+                {!guide && !research && <small>经对方允许再问 · {card.next}</small>}
+                <small>按现场实际情况记录，体验不会自动计数。</small>
+              </div>}
+              <p>“{invitation}”</p>
+              <button className="secondary full consent" onClick={() => set('active')}>
+                对方已同意，{trial === 'done' ? '再试' : '开始'} 30 秒体验
+              </button>
+            </>
+          )}
+        </div>
+      )}
       <div className="actions">
-        <CopyText value={[card.opening, card.demo, card.next].join('\n')} label="复制全稿" />
+        {trial !== 'active' && <CopyText value={prompts.map(([, body]) => body).join('\n')} label="复制全稿" />}
         <button className="primary" onClick={record}>
-          记录见面
+          {guide ? '记下见闻' : '记录见面'}
         </button>
       </div>
     </Modal>

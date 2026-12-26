@@ -4,6 +4,7 @@ import { setImmediate } from 'node:timers/promises'
 import { browser, config } from './amapBrowser.mjs'
 import { loadAmap } from '../src/amapLoader.ts'
 import { connectAmap, mapAvailability, position } from '../src/amapSession.ts'
+import { featuredPlace, lastDemoPlace, mapSearchText, placeKeyword, searchDemo } from '../src/data.ts'
 import {
   candidateIndex, captureRecording, createPlaceQuery, planDestination, restoreSelection, visitDestination,
 } from '../src/location.ts'
@@ -22,16 +23,19 @@ const hits = ['园区东楼', '园区西楼', '园区南楼', '园区北楼', '�
 }))
 
 // 真实加载器、查询与 POI 清洗。只替换浏览器、时钟和 SDK，按需释放回调。
-function fixture() {
+function fixture(onBasemap) {
   const { host, scripts, tick, timers } = browser()
   const mount = { cleared: false, replaceChildren() { this.cleared = true } }
-  const maps = [], geo = [], nearby = [], searches = [], notices = []
+  const maps = [], geo = [], nearby = [], searches = [], notices = [], terms = []
   const state = { place: { source: 'demo' }, status: 'demo', busy: false, live: null }
   host.AMap = {
     plugin(_, done) { done() },
     Map: class {
       constructor(_, options) { this.options = options; this.destroys = 0; maps.push(this) }
-      on(_, click) { this.click = click }
+      on(event, click) { this[event] = click }
+      off(event, click) { if (this[event] === click) this[event] = undefined }
+      getZoom() { return this.options.zoom }
+      getCenter() { const [lng, lat] = this.options.center; return { lng, lat } }
       destroy() { this.destroys++ }
       setPitch() {}
     },
@@ -39,11 +43,14 @@ function fixture() {
       getAddress(_, done) { geo.push(done) }
     },
     PlaceSearch: class {
-      search(_, done) { searches.push(done) }
+      constructor(options) { this.options = options }
+      search(term, done) { terms.push([term, this.options.city, this.options.citylimit]); searches.push(done) }
       searchNearBy(_, point, radius, done) { nearby.push({ point, radius, done }) }
     },
   }
   const events = {
+    onBasemap,
+    onCandidates(prompt) { state.prompt = prompt },
     onBusy(value) { state.busy = value },
     onStatus(status) { state.status = status },
     onSession(live) { state.live = live },
@@ -56,8 +63,8 @@ function fixture() {
     onNotice(message) { notices.push(message) },
   }
   const queries = createPlaceQuery(events.onBusy)
-  function start(input = config) {
-    return connectAmap(input, mount, { loadAmap, spatial, queries }, events, host)
+  function start(input = config, initialTarget = { lng: 120.005, lat: 30.289 }) {
+    return connectAmap(input, mount, { loadAmap, spatial, queries, initialTarget }, events, host)
   }
   function load() {
     tick(0)
@@ -82,8 +89,128 @@ function fixture() {
     assert.equal(state.busy, false)
     return stop
   }
-  return { host, mount, tick, timers, maps, geo, nearby, searches, state, notices, start, load, respond, ready, queries }
+  return { host, mount, tick, timers, maps, geo, nearby, searches, terms, state, notices, start, load, respond, ready, queries }
 }
+
+test('新用户默认上海模速空间，保留有效旧选点，只纠正目标园区的听写别名', () => {
+  assert.equal(lastDemoPlace().id, 'sh-mosu')
+  assert.equal(lastDemoPlace('old-place'), featuredPlace)
+  assert.equal(lastDemoPlace('hz-tech').name, '梦想小镇')
+  assert.equal(placeKeyword(featuredPlace), '上海 徐汇 模速空间')
+  for (const term of ['模式空间', '上海 徐汇 模速空间', '上海市徐汇区模式空间']) {
+    assert.equal(mapSearchText(term), '上海 徐汇 模速空间')
+    assert.equal(searchDemo(term)[0], featuredPlace)
+  }
+  for (const other of ['北京 模式空间', '模式空间咖啡', '上海模式空间店']) {
+    assert.equal(mapSearchText(other), other)
+  }
+})
+
+test('首查等待关键词返回有效中心才创建高德地图，同词复用首次结果', async () => {
+  const { start, load, searches, maps, geo, nearby, state } = fixture()
+  const keyword = placeKeyword(featuredPlace)
+  const stop = start(config, keyword)
+  load()
+  assert.deepEqual([searches.length, maps.length, geo.length, nearby.length], [1, 0, 0, 0])
+  const location = { lng: 121.45, lat: 31.17 }
+  searches[0]('complete', { poiList: { pois: [{}, { name: '模速空间（测试园区）', location }] } })
+  await setImmediate()
+  assert.equal(maps[0].options.viewMode, '2D')
+  assert.deepEqual(maps[0].options.center, [location.lng, location.lat])
+  assert.deepEqual(nearby[0].point, maps[0].options.center)
+  geo[0]('complete', { regeocode: { addressComponent: { province: '上海市', district: '徐汇区' } } })
+  nearby[0].done('complete', { poiList: { pois: hits.map(p => ({ ...p, location })) } })
+  await setImmediate()
+  assert.equal(state.status, 'ready')
+  assert.equal(state.place.name, '模速空间（测试园区）')
+  assert.equal(state.place.source, 'amap')
+  assert.equal(state.place.city, '上海市')
+  assert.equal(state.place.district, '徐汇区')
+  assert.deepEqual(state.place.rawPois.map(p => p.name), hits.map(p => p.name))
+  await state.live.query(keyword)
+  assert.deepEqual([searches.length, maps.length, geo.length, nearby.length], [1, 1, 1, 1])
+  stop()
+})
+
+test('关键词首查无结果或中途断开时保留演示，迟到的结果不会重建地图', async () => {
+  for (const cancel of [false, true]) {
+    const { start, load, maps, searches, geo, nearby, state, notices } = fixture()
+    const stop = start(config, placeKeyword(featuredPlace))
+    load()
+    if (cancel) stop()
+    else {
+      searches[0]('no_data')
+      await setImmediate()
+      assert.equal(searches.length, 2)
+      searches[1]('no_data')
+    }
+    await setImmediate()
+    searches[0]('complete', { poiList: { pois: [{ name: '迟到的结果', location: center }] } })
+    await setImmediate()
+    assert.equal(state.place.source, 'demo')
+    assert.equal(state.live, null)
+    assert.equal(state.busy, false)
+    assert.deepEqual([maps.length, geo.length, nearby.length], [0, 0, 0])
+    if (cancel) assert.equal(notices.length, 0)
+    else {
+      assert.equal(state.status, 'failed')
+      assert.match(notices[0], /没有找到这个地点/)
+    }
+    stop()
+  }
+})
+
+test('首查同城补查一次，单条短名称结果也先核对地址，确认后再查周边', async () => {
+  const { start, load, terms, maps, searches, state, geo, nearby } = fixture()
+  const stop = start(config, '上海 徐汇 模速空间')
+  load()
+  searches[0]('complete', { poiList: { pois: [] } })
+  await setImmediate()
+  assert.deepEqual(terms, [['上海 徐汇 模速空间', '上海', true], ['模速空间', '上海', true]])
+  const match = { name: '模速空间', cityname: '上海市', adname: '徐汇区', location: { lng: 121.4, lat: 31.1 } }
+  searches[1]('complete', { poiList: { pois: [match] } })
+  await setImmediate()
+  assert.equal(state.prompt.shortened, true)
+  assert.deepEqual([maps.length, geo.length, nearby.length], [0, 0, 0])
+  state.prompt.select(state.prompt.options[0])
+  await setImmediate()
+  assert.deepEqual([maps.length, geo.length, nearby.length], [1, 1, 1])
+  geo[0]('complete', { regeocode: { addressComponent: { city: '上海市', district: '徐汇区' } } })
+  nearby[0].done('complete', { poiList: { pois: hits } })
+  await setImmediate()
+  assert.equal(state.place.districtVerified, true)
+  assert.equal(state.status,'ready')
+  stop()
+})
+
+test('凭据、域名、网络异常不补查，停止后旧补查不能打开选择框', async () => {
+  for (const [status, reply, expected] of [
+    ['error', { info: 'INVALID_USER_SCODE' }, /同一条/],
+    ['error', { infocode: 10006 }, /域名白名单/],
+    ['no_data', { info: 'INVALID_USER_KEY' }, /未接受/],
+    ['error', 'unknown-private-response', /地点首次查询失败/],
+    ['no_data', undefined, null],
+  ]) {
+    const { start, load, searches, maps, notices, state } = fixture()
+    const stop = start(config, '上海 徐汇 模速空间')
+    load()
+    searches[0](status, reply)
+    await setImmediate()
+    if (expected) {
+      assert.equal(searches.length, 1)
+      assert.match(notices[0],expected)
+      assert.equal(state.status,'failed')
+      stop()
+    } else {
+      stop()
+      searches[1]('complete',{ poiList: { pois: hits } })
+      await setImmediate()
+      assert.equal(notices.length, 0)
+    }
+    assert.ok(!state.prompt)
+    assert.equal(maps.length, 0)
+  }
+})
 
 test('首查延迟时仅刷新地图，不触发主动选点的关闭弹窗或退出日报逻辑', async () => {
   const { start, load, respond, state } = fixture()
@@ -238,7 +365,7 @@ test('计划与足迹都按中心找回第二候选点，轨迹用微点坐标�
 })
 
 test('快速定位、地图点击和切换用途共用取消机制，旧回调不能更改位置或清掉新请求的忙碌状态', async () => {
-  const { ready, state, maps, respond, notices, queries } = fixture()
+  const { ready, state, maps, respond, notices, queries, tick } = fixture()
   const dispose = await ready()
   const initial = state.place
   const accepted = []
@@ -248,6 +375,8 @@ test('快速定位、地图点击和切换用途共用取消机制，旧回调�
   await old
   assert.equal(state.busy, true)
   assert.equal(state.place, initial)
+  tick(220)
+  await setImmediate()
   respond(2)
   await setImmediate()
   assert.equal(state.place.lng, 120.02)
@@ -262,7 +391,7 @@ test('快速定位、地图点击和切换用途共用取消机制，旧回调�
   dispose()
 })
 
-test('搜索被定位取代时不再查询周边，再次搜索取第一个有效坐标', async () => {
+test('搜索被定位取代时不再查询周边，再次搜索多个地点须手动选择，排除无坐标结果', async () => {
   const { ready, state, searches, respond, nearby, notices } = fixture()
   const dispose = await ready()
   const old = state.live.query('上次搜索')
@@ -276,10 +405,14 @@ test('搜索被定位取代时不再查询周边，再次搜索取第一个有�
   const search = state.live.query('园区')
   searches[1]('complete', { poiList: { pois: [{ name: '缺坐标' }, ...hits] } })
   await setImmediate()
-  assert.deepEqual(nearby[2].point, position(hits[0].location))
+  assert.equal(nearby.length, 2)
+  assert.equal(state.prompt.options.length, hits.length)
+  state.prompt.select(state.prompt.options[1])
+  await setImmediate()
+  assert.deepEqual(nearby[2].point, position(hits[1].location))
   respond(2)
   await search
-  assert.equal(state.place.name, hits[0].name)
+  assert.equal(state.place.name, hits[1].name)
   assert.deepEqual(notices, [])
   dispose()
 })
@@ -468,6 +601,10 @@ test('3D 初始化异常改用 2D，两种视图均失败则回退并释放配�
   }
   const dispose = await ready()
   assert.equal(maps[0].options.viewMode, '2D')
+  assert.equal(state.live.canTilt, true)
+  state.live.switchView()
+  assert.equal(maps[0].destroys, 1)
+  assert.equal(state.live.map.options.viewMode, '2D')
   assert.equal(state.live.canTilt, false)
   dispose()
   host.AMap.Map = class { constructor() { throw new Error('无地图') } }
@@ -478,6 +615,22 @@ test('3D 初始化异常改用 2D，两种视图均失败则回退并释放配�
   assert.match(notices.at(-1), /初始化/)
   assert.equal('_AMapSecurityConfig' in host, false)
   clear()
+})
+
+test('SDK 未抛错但实际只返回 2D 时，关闭 3D 入口并保留选点，不重复首查', async () => {
+  const { ready, state, maps, geo, nearby, notices, host } = fixture()
+  host.AMap.Map.prototype.getViewMode = () => '2D'
+  const stop = await ready()
+  const first = state.place
+  state.live.switchView()
+  assert.equal(state.live.tilt, false)
+  assert.equal(state.live.canTilt, false)
+  assert.match(notices.at(-1), /恢复轻量 2D/)
+  assert.equal(state.place, first)
+  assert.deepEqual(maps.map((m) => m.options.viewMode), ['2D', '3D', '2D'])
+  assert.deepEqual(maps.map((m) => m.destroys), [1, 1, 0])
+  assert.deepEqual([geo.length, nearby.length], [1, 1])
+  stop()
 })
 
 test('清配置时即使 SDK 销毁抛错，仍清空地图容器并解除连接', async () => {
@@ -507,4 +660,342 @@ test('500 米去重后刚好 5 处不扩圈，4 处才扩圈，外圈超时保�
   assert.match(state.place.warning, /扩大范围失败/)
   assert.equal(state.status, 'ready')
   dispose()
+})
+
+test('首查使用轻量 2D，按需重建 3D 再返回；保留视口、不重复查地点，旧监听失效', async () => {
+  const { ready, state, maps, nearby, geo, searches, timers, tick } = fixture()
+  const dispose = await ready()
+  const first = state.place
+  const old = maps[0].click
+  let clears = 0
+  state.live.clearOverlays = () => clears++
+  assert.equal(maps[0].options.viewMode, '2D')
+  assert.equal(maps[0].options.showBuildingBlock, false)
+  assert.equal(maps[0].options.pitch, 0)
+  maps[0].options.center = [121.44, 31.18]
+  maps[0].options.zoom = 13
+  state.live.switchView()
+  assert.equal(clears, 1)
+  assert.equal(maps[0].click, undefined)
+  assert.equal(state.live.tilt, true)
+  assert.equal(maps[1].options.viewMode, '3D')
+  assert.equal(maps[1].options.pitch, 38)
+  assert.deepEqual(maps[1].options.center, [121.44, 31.18])
+  assert.equal(maps[1].options.zoom, 13)
+  old({ lnglat: center })
+  state.live.switchView()
+  tick(220)
+  await setImmediate()
+  assert.equal(state.live.tilt, false)
+  assert.equal(maps[2].options.viewMode, '2D')
+  assert.deepEqual(maps[2].options.center, [121.44, 31.18])
+  assert.equal(state.place, first)
+  assert.equal(timers.size, 0)
+  assert.deepEqual([geo.length, nearby.length, searches.length], [1, 1, 0])
+  dispose()
+  assert.deepEqual(maps.map((m) => m.destroys), [1, 1, 1])
+})
+
+test('10 次快速点击只在 220 ms 后查末次坐标，显式定位和搜索抢先，取消或卸载不留定时器', async () => {
+  const { ready, state, maps, nearby, geo, searches, timers, tick, respond, queries } = fixture()
+  const dispose = await ready()
+  const click = (lng) => maps[0].click({ lnglat: { ...center, lng } })
+  for (let i = 0; i < 10; i++) {
+    if (i) tick(60)
+    click(120.1 + i / 100)
+  }
+  tick(219)
+  await setImmediate()
+  assert.equal(timers.size, 1)
+  assert.equal(geo.length, 1)
+  assert.equal(state.busy, true)
+  tick(1)
+  await setImmediate()
+  assert.deepEqual([geo.length, nearby.length, searches.length], [2, 2, 0])
+  assert.deepEqual(nearby[1].point, [120.1 + 9 / 100, center.lat])
+  respond(1)
+  await setImmediate()
+  assert.equal(state.busy, false)
+  click(center.lng)
+  const restore = state.live.query(center)
+  assert.equal(geo.length, 3)
+  respond(2)
+  await restore
+  click(121)
+  const search = state.live.query('上海')
+  assert.equal(searches.length, 1)
+  searches[0]('no_data')
+  await search
+  click(122)
+  queries.cancel()
+  assert.equal(timers.size, 0)
+  assert.equal(state.busy, false)
+  click(123)
+  dispose()
+  tick(220)
+  await setImmediate()
+  assert.equal(timers.size, 0)
+  assert.equal(state.busy, false)
+  assert.equal(geo.length, 3)
+})
+
+test('相同搜索共享在途请求和 45 秒缓存，仅最后回调有效；不混用关键词、精确坐标或新配置', async () => {
+  const { ready, state, searches, geo, respond, tick } = fixture()
+  const dispose = await ready()
+  const accepted = []
+  const a = state.live.query(' 上海 ', () => accepted.push('早'))
+  const b = state.live.query('上海', () => accepted.push('晚'))
+  assert.equal(searches.length, 1)
+  searches[0]('complete', { poiList: { pois: [{ name: '匹配点', location: center }] } })
+  await setImmediate()
+  assert.equal(geo.length, 2)
+  respond(1)
+  await Promise.all([a, b])
+  assert.deepEqual(accepted, ['晚'])
+  tick(44_999)
+  await state.live.query('上海')
+  assert.equal(state.place.name, '匹配点')
+  assert.equal(searches.length, 1)
+  tick(1)
+  const expired = state.live.query('上海')
+  assert.equal(searches.length, 2)
+  searches[1]('no_data')
+  await expired
+  for (const lng of [center.lng, center.lng + 0.000001]) {
+    const n = geo.length
+    const p = state.live.query({ ...center, lng })
+    assert.equal(geo.length, n + 1)
+    respond(n)
+    await p
+  }
+  await state.live.query(center)
+  assert.equal(geo.length, 4)
+  assert.equal(state.place.name, '演示园区')
+  dispose()
+})
+
+test('同坐标回定位共用结果，错序响应不能改写新位置；缓存条数有上限', async () => {
+  const { ready, state, geo, respond } = fixture()
+  const dispose = await ready()
+  const a = state.live.query(center)
+  const b = state.live.query(center)
+  assert.equal(geo.length, 2)
+  const next = state.live.query({ ...center, lng: 120.031 })
+  respond(2)
+  await next
+  respond(1)
+  await Promise.all([a, b])
+  assert.equal(state.place.lng, 120.031)
+  for (let i = 0; i < 16; i++) {
+    const pending = state.live.query({ ...center, lng: 121 + i / 100 })
+    respond(i + 3)
+    await pending
+  }
+  const oldest = state.live.query({ ...center, lng: 120.031 })
+  assert.equal(geo.length, 20)
+  respond(19)
+  await oldest
+  dispose()
+})
+
+test('部分失败和超时不缓存，断开后重新连接不复用旧结果', async () => {
+  const { ready, start, load, state, geo, nearby, respond, tick } = fixture()
+  const dispose = await ready()
+  const partial = state.live.query(center)
+  geo[1]('error')
+  nearby[1].done('complete', { poiList: { pois: hits } })
+  await partial
+  assert.match(state.place.warning, /区划信息不完整/)
+  const timeout = state.live.query(center)
+  assert.equal(geo.length, 3)
+  tick(6500)
+  await timeout
+  const retry = state.live.query(center)
+  respond(3)
+  await retry
+  await state.live.query(center)
+  assert.equal(geo.length, 4)
+  dispose()
+  const stop = start({ ...config, amapKey: 'new mock' })
+  load()
+  respond(4)
+  await setImmediate()
+  const fresh = state.live.query(center)
+  assert.equal(geo.length, 6)
+  respond(5)
+  await fresh
+  stop()
+})
+
+test('视口读取异常时不拆除原地图，正常切换则取消等待中的点击并保留卫星图层', async () => {
+  const { ready, state, maps, nearby, geo, timers, tick, notices, host } = fixture()
+  const stop = await ready()
+  const initial = state.live
+  const view = maps[0]
+  view.getCenter = () => { throw new Error('暂时不可读') }
+  initial.switchView()
+  assert.equal(state.live, initial)
+  assert.match(notices.at(-1), /保留当前视图/)
+  assert.equal(view.destroys, 0)
+  delete view.getCenter
+  const added = []
+  host.AMap.Map.prototype.add = (layer) => added.push(layer)
+  const satellite = {}
+  initial.satellite = satellite
+  view.click({ lnglat: center })
+  tick(219)
+  initial.switchView()
+  tick(1)
+  await setImmediate()
+  assert.equal(state.live.tilt, true)
+  assert.equal(state.live.satellite, satellite)
+  assert.deepEqual(added, [satellite])
+  assert.equal(timers.size, 0)
+  assert.equal(state.busy, false)
+  assert.deepEqual([geo.length, nearby.length], [1, 1])
+  stop()
+})
+
+test('扩圈成功合并去重后复用，地址或样本缺失时允许重新查询', async () => {
+  const { ready, state, nearby, geo, respond } = fixture()
+  const stop = await ready()
+  const initial = state.live.query(center)
+  respond(1, hits.slice(0, 4))
+  await setImmediate()
+  const outer = { ...hits[4], distance: 680 }
+  nearby[2].done('complete', { poiList: { pois: [hits[0], outer] } })
+  await initial
+  assert.deepEqual(nearby.map((entry) => entry.radius), [500, 500, 1000])
+  assert.equal(state.place.radius, 1000)
+  assert.equal(state.place.rawPois.length, 5)
+  assert.match(state.place.warning, /已扩大/)
+  await state.live.query(center)
+  assert.equal(geo.length, 2)
+  const other = { ...center, lng: 121 }
+  const empty = state.live.query(other)
+  geo[2]('complete', address)
+  nearby[3].done('no_data')
+  await setImmediate()
+  nearby[4].done('no_data')
+  await empty
+  assert.equal(state.place.source, 'amap')
+  assert.equal(state.place.rawPois.length, 0)
+  const retry = state.live.query(other)
+  assert.equal(geo.length, 4)
+  geo[3]('no_data')
+  nearby[5].done('complete', { poiList: { pois: hits } })
+  await retry
+  assert.match(state.place.warning, /区划信息不完整/)
+  const complete = state.live.query(other)
+  assert.equal(geo.length, 5)
+  geo[4]('complete', address)
+  nearby[6].done('complete', { poiList: { pois: hits } })
+  await complete
+  assert.equal(state.place.district, '余杭区')
+  stop()
+})
+
+test('跨城市同名结果先确认，初次取消或断开不建图也不查周边', async () => {
+  for (const cancel of ['user', 'dispose']) {
+    const { start, load, maps, searches, state, geo, nearby } = fixture()
+    const stop = start(config, '上海 徐汇 模速空间')
+    load()
+    const a = { name: '模速空间', cityname: '上海市', adname: '徐汇区', location: { lng: 121.4, lat: 31.1 } }
+    searches[0]('complete', { poiList: { pois: [{ ...a, cityname: '杭州市', location: center }, a, a] } })
+    await setImmediate()
+    const prompt = state.prompt
+    assert.equal(prompt.options.length, 2)
+    assert.equal(prompt.options[0].city, '上海市')
+    assert.equal(prompt.options[1].conflict, true)
+    assert.equal(state.busy, true)
+    if (cancel === 'user') prompt.select()
+    else stop()
+    prompt.select(prompt.options[0])
+    await setImmediate()
+    assert.equal(state.prompt, null)
+    assert.equal(state.busy, false)
+    assert.equal(state.place.source, 'demo')
+    assert.deepEqual([maps.length, geo.length, nearby.length], [0, 0, 0])
+    stop()
+  }
+})
+
+test('同名选点再次搜索允许改选，取消、后续定位和旧弹窗都不能误选第一项', async () => {
+  const { ready, searches, state, respond, geo } = fixture()
+  const stop = await ready()
+  const query = async () => {
+    const p = state.live.query('园区')
+    searches.at(-1)('complete', { poiList: { pois: hits } })
+    await setImmediate()
+    return { promise: p, prompt: state.prompt }
+  }
+  const first = await query()
+  first.prompt.select(first.prompt.options[1])
+  await setImmediate()
+  respond(1)
+  await first.promise
+  const previous = state.place
+  const second = await query()
+  second.prompt.select()
+  await second.promise
+  assert.equal(state.place, previous)
+  assert.equal(geo.length, 2)
+  const third = await query()
+  const newer = state.live.query(center)
+  third.prompt.select(third.prompt.options[0])
+  respond(2)
+  await Promise.all([newer, third.promise])
+  assert.equal(state.prompt, null)
+  assert.equal(state.place.lng, center.lng)
+  assert.equal(geo.length, 3)
+  stop()
+})
+
+test('逆地理与搜索区域冲突时保留原选点，服务错误只展示已知原因', async () => {
+  const { ready, state, searches, respond, notices } = fixture()
+  const stop = await ready()
+  const previous = state.place
+  const p = state.live.query('上海 徐汇 模速空间')
+  searches[0]('complete', { poiList: { pois: [{ name:'模速空间', location:center }] } })
+  await setImmediate()
+  respond(1)
+  await p
+  assert.equal(state.place, previous)
+  assert.match(notices.at(-1), /行政区不一致/)
+  for (const info of ['INVALID_USER_DOMAIN', 'private-test-only']) {
+    const pending = state.live.query('模拟查询')
+    searches.at(-1)('error', { info })
+    await pending
+    assert.doesNotMatch(notices.at(-1), /private-test-only/)
+    if (info === 'INVALID_USER_DOMAIN') assert.match(notices.at(-1), /域名白名单/)
+  }
+  stop()
+})
+
+test('地点就绪与底图完成独立，重建视图不消耗查询，旧图完成事件与定时器均不能越界',async()=>{
+  const bases=[]
+  const { ready, maps, tick, state, timers, geo, nearby }=fixture(status=>bases.push(status))
+  const stop=await ready()
+  const late=maps[0].complete
+  assert.deepEqual(bases,['loading'])
+  tick(9001)
+  assert.deepEqual(bases,['loading','delayed'])
+  const first=state.place
+  state.live.retryView()
+  assert.equal(maps.length,2)
+  assert.equal(state.place,first)
+  late()
+  assert.equal(bases.at(-1),'loading')
+  maps[1].complete()
+  tick(9300)
+  assert.equal(bases.at(-1),'complete')
+  assert.deepEqual([geo.length,nearby.length],[1,1])
+  state.live.switchView()
+  const last=maps.at(-1).complete
+  stop()
+  const n=bases.length
+  tick(10000)
+  last()
+  assert.equal(bases.length,n)
+  assert.equal(timers.size,0)
 })

@@ -1,0 +1,138 @@
+/* 会面时最常用的三个入口。保留小屏下的点击高度。 */
+.shell aside .field-actions {
+  container-type: inline-size;
+  min-width: 0;
+  gap: 8px;
+}
+.shell aside:has(.opener) .field-actions button {
+  gap: 5px;
+  font-size: 13px;
+  padding-inline: 11px;
+}
+.record-total {
+  background: #ffffff28;
+  display: inline-grid;
+  place-items: center;
+  height: 20px;
+  min-width: 20px;
+  padding-inline: 4px;
+  border-radius: 12px;
+  font-size: 11px;
+}
+@container (max-width: 379px) {
+  .shell aside:has(.opener) .field-actions button { padding-inline: 9px; }
+  .field-actions button svg { display: none; }
+}
+@container (max-width: 320px) {
+  .shell aside:has(.opener) .field-actions button { padding-inline: 7px; font-size: 12px; }
+}
+
+.rehearsal-top { margin-top: -10px; }
+.rehearsal-top button { min-height: 36px; flex: none; }
+.rehearsal-top + .cue { margin-top: 3px; }
+.trial-reveal .consent { margin-top: 10px; white-space: normal; }
+.after-trial { border-bottom: 1px solid var(--line); margin-bottom: 12px; padding-bottom: 10px; }
+.after-trial p { font-weight: 600; }
+.trial-box { scroll-margin-block: 64px 12px; }
+.trial-box:focus, .simulation:focus { outline: 0; }
+.trial-box .row > b { overflow-wrap: anywhere; }
+.trial-box [role=timer] {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  flex: none;
+}
+.trial-box svg { width: 16px; height: 16px; }
+.trial-box progress {
+  border-radius: 10px;
+  height: 5px;
+  width: 100%;
+  margin: 4px 0 9px;
+  appearance: none;
+  background: var(--light);
+  accent-color: var(--green);
+}
+.trial-box progress::-webkit-progress-bar { border-radius: 10px; background: var(--light); }
+.trial-box progress::-webkit-progress-value { border-radius: 10px; background: var(--green); }
+.trial-box p { margin: 6px 0; color: var(--ink); }
+.trial-box .secondary { margin: 3px 0; font-size: 13px; white-space: normal; }
+.trial-box .link { min-height: 40px; width: 100%; margin-top: 3px; }
+.trial-grid, .sample-words { display: flex; gap: 6px; margin: 9px 0; }
+.trial-grid span, .lesson {
+  line-height: 1.6;
+  flex: 1 1 auto;
+  color: var(--green);
+  padding: 8px;
+  font-size: 13px;
+  border-radius: 9px;
+  background: #edf6f1;
+}
+.trial-grid b { display: block; font-size: 14px; margin-top: 2px; }
+.lesson { margin: 8px 0; }
+.sample-words button {
+  padding: 7px;
+  min-height: 44px;
+  flex: 1 1 auto;
+  background: #edf6f1;
+  border-radius: 9px;
+  font-size: 14px;
+}
+.sample-words button[aria-pressed=true] { color: white; background: var(--green); }
+.simulation > .row { margin-bottom: 16px; }
+.simulation > .row > b {
+  display: inline-flex;
+  padding: 4px 9px;
+  color: var(--green);
+  font-size: 13px;
+  background: var(--light);
+  border-radius: 20px;
+}
+.exchanges { display: flex; flex-direction: column; gap: 10px; }
+.exchanges > div { max-width: 92%; }
+.exchanges p {
+  line-height: 1.6;
+  border-radius: 14px;
+  margin-top: 3px;
+  padding: 11px 14px;
+  font-size: 15px;
+}
+.my-line { align-self: flex-end; }
+.my-line small { text-align: right; }
+.my-line p { background: var(--green); color: #fff; border-top-right-radius: 3px; }
+.their-line { align-self: flex-start; }
+.their-line p { background: #f0f3f1; border-top-left-radius: 3px; }
+.practice-hint { margin: 12px 0 0; font-size: 13px; color: #506c63; }
+.simulation .trial-box { margin-top: 16px; }
+.reply-list { display: grid; gap: 7px; margin-top: 18px; }
+.reply-list button {
+  justify-content: space-between;
+  border-radius: 11px;
+  color: var(--ink);
+  border: 1px solid #d8e4dd;
+  text-align: left;
+  padding: 11px 12px;
+  line-height: 1.5;
+  min-height: 45px;
+}
+.reply-list button svg { width: 14px; color: var(--green); }
+.reply-list button:hover { border-color: #7fae9b; background: #f4f9f6; }
+.practice-actions { justify-content: flex-start; flex-wrap: wrap; gap: 5px; }
+.practice-actions button { min-height: 42px; font-size: 13px; gap: 4px; }
+.practice-actions button:last-child { margin-left: auto; }
+.practice-actions svg { width: 15px; }
+@media (max-width: 385px) {
+  .practice-actions button:last-child { padding-inline: 9px; }
+  .practice-actions button.link { padding-inline: 3px; }
+  .practice-actions button svg { display: none; }
+  .simulation > .row { margin-bottom: 7px; }
+  .simulation > .row > b { font-size: 12px; }
+  .exchanges p { font-size: 14px; padding: 9px 11px; }
+  .reply-list { margin-top: 12px; gap: 6px; }
+  .reply-list button { padding: 8px 10px; font-size: 13px; }
+  .trial-reveal { padding: 12px; }
+  .trial-box .secondary { padding-inline: 8px; }
+  .trial-grid span { padding: 6px; font-size: 12px; }
+  .trial-grid b { font-size: 12px; }
+}

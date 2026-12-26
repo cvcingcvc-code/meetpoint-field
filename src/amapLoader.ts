@@ -1,5 +1,6 @@
 import type { Hit } from './spatial'
 import type { ApiConfig } from './types'
+import { connectionErrors } from './amapCheck.ts'
 
 export type Position = [number, number]
 export type Callback<T> = (status: string, result?: T) => void
@@ -14,7 +15,10 @@ export type Address = {
 export type Overlay = object
 type OverlayClass = new (options: Record<string, unknown>) => Overlay
 export interface MapView {
-  on(event: 'click', cb: (event: { lnglat?: Hit['location'] }) => void): void
+  on(event: 'click' | 'complete', cb: (event: { lnglat?: Hit['location'] }) => void): void
+  off?(event: 'click' | 'complete', cb: (event: { lnglat?: Hit['location'] }) => void): void
+  getCenter?(): Hit['location']
+  getViewMode?(): string
   setZoomAndCenter(zoom: number, position: Position, immediate: boolean): void
   setPitch?(angle: number): void
   getZoom(): number
@@ -34,7 +38,7 @@ export interface SDK {
   Geocoder: new (options: { extensions: string }) => {
     getAddress(point: Position, cb: Callback<Address>): void
   }
-  PlaceSearch: new (options: { pageSize: number; type?: string }) => {
+  PlaceSearch: new (options: { pageSize: number; type?: string; city?: string; citylimit?: boolean }) => {
     search(keyword: string, cb: Callback<Results>): void
     searchNearBy(keyword: string, point: Position, radius: number, cb: Callback<Results>): void
   }
@@ -43,17 +47,29 @@ export interface SDK {
 type Host = Window & { AMap?: SDK; _AMapSecurityConfig?: { securityJsCode: string } }
 let sequence = 0
 
+type MapConfig = Partial<Pick<ApiConfig, 'amapKey' | 'securityJsCode'>>
+
+export function amapConfigIssue(config: MapConfig) {
+  const key = config.amapKey?.trim()
+  const code = config.securityJsCode?.trim()
+  if (key && !code) return '还缺配套的安全密钥 securityJsCode，请在高德控制台同一条 Web 端 Key 下查看。'
+  if (!key && code) return '还缺高德 Web 端（JS API）Key，请与这条安全密钥配对填写。'
+  if (key && key === code) return '两个输入框不能填同一个值。请检查 Web 端 Key 和配套的安全密钥。'
+  return ''
+}
+
 // 空配置直接使用演示。只有两项齐全且页面由 HTTP(S) 提供时才接触 SDK。
 export function loadAmap(
-  config: Partial<Pick<ApiConfig, 'amapKey' | 'securityJsCode'>>,
+  config: MapConfig,
   onReady: (sdk: SDK) => void,
   onFallback: (message?: string) => void,
   host: Host = window,
 ) {
   const key = config.amapKey?.trim()
   const code = config.securityJsCode?.trim()
-  if (!key || !code) {
-    onFallback(key || code ? '高德配置不完整，已使用演示。请同时填写 Web 端 Key 和安全密钥。' : undefined)
+  const problem = amapConfigIssue(config)
+  if (!key || !code || problem) {
+    onFallback(problem ? '高德配置不完整，已使用演示。' + problem : undefined)
     return
   }
   if (host.location.protocol !== 'https:' && host.location.protocol !== 'http:') {
@@ -65,6 +81,7 @@ export function loadAmap(
   const security = { securityJsCode: code }
   let script: HTMLScriptElement | undefined
   let pending = true
+  let stage: 'script' | 'sdk' | 'plugins' = 'script'
   function finish() {
     pending = false
     host.clearTimeout(start)
@@ -72,6 +89,7 @@ export function loadAmap(
     Reflect.deleteProperty(host, callback)
     if (script) {
       script.onerror = null
+      script.onload = null
       script.remove()
       script = undefined
     }
@@ -80,16 +98,18 @@ export function loadAmap(
     if (pending) finish()
     if (host._AMapSecurityConfig === security) delete host._AMapSecurityConfig
   }
-  function fail() {
+  function fail(timeout = false) {
     if (!pending) return
     dispose()
-    onFallback('高德地图加载失败，已切回演示。请检查网络、Web 端 Key、安全密钥和域名白名单。')
+    onFallback(connectionErrors[timeout && stage === 'script' ? 'timeout' : stage])
   }
   function onLoad() {
     if (!pending) return
+    stage = 'sdk'
     const sdk = host.AMap
-    if (!sdk) return fail()
+    if (!sdk || typeof sdk.plugin !== 'function') return fail()
     try {
+      stage = 'plugins'
       sdk.plugin(['AMap.Geocoder', 'AMap.PlaceSearch'], () => {
         if (!pending) return
         if (typeof sdk.Geocoder !== 'function' || typeof sdk.PlaceSearch !== 'function') return fail()
@@ -101,13 +121,14 @@ export function loadAmap(
     }
   }
 
-  const timer = host.setTimeout(fail, 12000)
+  const timer = host.setTimeout(() => fail(true), 12000)
   // 推迟到下个事件循环，避免 StrictMode 首次挂载加载两份 SDK。
   const start = host.setTimeout(() => {
     if (!pending) return
     try {
       script = host.document.createElement('script')
-      script.onerror = fail
+      script.onerror = () => fail()
+      script.onload = () => { if (stage === 'script') stage = 'sdk' }
       host._AMapSecurityConfig = security
       Reflect.set(host, callback, onLoad)
       script.src = `https://webapi.amap.com/maps?v=2.0&key=${encodeURIComponent(key)}&callback=${callback}`

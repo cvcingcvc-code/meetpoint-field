@@ -1,7 +1,8 @@
-import { useState, type RefObject } from 'react'
+import { useEffect, useState, type RefObject } from 'react'
 import {
   ArrowUpRight,
   Building2,
+  Ellipsis,
   GraduationCap,
   House,
   Layers,
@@ -12,10 +13,12 @@ import {
   ShoppingBag,
   X,
 } from 'lucide-react'
-import { City3D } from './City3D'
-import { places } from './data'
+import type { BaseStatus } from './amapSession'
+import { Modal } from './Dialogs'
+import { featuredPlace, mapSearchText, places, searchDemo } from './data'
 import { demoTrail } from './demoTrail'
 import { buildStrategy } from './strategy'
+import { recommendPlaces } from './recommend'
 import { markerStatus } from './visits'
 import type { Place, Product, Visit } from './types'
 
@@ -124,10 +127,15 @@ function Streets() {
 type Props = {
   mount: RefObject<HTMLDivElement>
   status: string
+  basemap: BaseStatus
+  retryView: () => void
   busy: boolean
+  cancelQuery: () => void
   place: Place
-  product: Product
+  product?: Product
+  recommendedId?: string
   trail: Visit[] | null
+  trailDate?: string
   choose: (p: Place) => void
   search: (q: string) => void
   zoom: (n: number) => void
@@ -135,16 +143,21 @@ type Props = {
   canTilt: boolean
   tilt: boolean
   switchTilt: () => void
-  openApi: () => void
+  openApi: (query?: string) => void
   compare: () => void
 }
 export function CityMap({
   mount,
   status,
+  basemap,
+  retryView,
   busy,
+  cancelQuery,
   place,
   product,
+  recommendedId,
   trail,
+  trailDate,
   choose,
   search,
   zoom,
@@ -157,32 +170,82 @@ export function CityMap({
 }: Props) {
   const [query, setQuery] = useState('')
   const [open, setOpen] = useState(false)
+  const [otherCities, showCities] = useState(false)
   const [three, setThree] = useState(true)
+  const [City3D, render3D] = useState<typeof import('./City3D').City3D>()
   const [fallback, setFallback] = useState(false)
   const real = status === 'ready'
-  const results = places.filter((p) => (p.city + p.district + p.name + p.type).includes(query.trim()))
-  const city = place.source === 'demo' ? place.city : '杭州'
+  const demo = !real && status !== 'loading'
+  useEffect(() => {
+    if (!demo || !three || fallback || City3D) return
+    let cancelled = false
+    // 先画可操作的 2D 地图。没有 WebGL 2 或脚本加载失败时继续使用它。
+    const frame = requestAnimationFrame(async () => {
+      try {
+        const context = document.createElement('canvas').getContext('webgl2')
+        if (!context) return setFallback(true)
+        context.getExtension('WEBGL_lose_context')?.loseContext()
+        const module = await import('./City3D')
+        if (!cancelled) render3D(() => module.City3D)
+      } catch {
+        if (!cancelled) setFallback(true)
+      }
+    })
+    return () => {
+      cancelled = true
+      cancelAnimationFrame(frame)
+    }
+  }, [demo, three, fallback, City3D])
+  useEffect(() => {
+    setQuery('')
+    setOpen(false)
+  }, [real])
+  const results = real ? [] : searchDemo(query)
+  const city = place.source === 'demo' ? place.city : featuredPlace.city
+  const visibleCities = ['上海', '杭州', '北京']
+  if (!visibleCities.includes(city)) visibleCities[2] = city
   const markers = places.filter((p) => p.city === city)
   const visible = demoTrail(trail, city)
+  let caption = fallback
+    ? '模拟数据 · 2D 示意图'
+    : three
+      ? City3D ? '模拟数据 · 点建筑选点' : '模拟数据 · 正在准备 3D'
+      : '演示示意图 · 点位与距离为模拟数据'
+  if (status === 'failed') caption = '高德未连接 · 演示地图'
+  if (real) caption = basemap === 'complete' ? '高德地图 · 点击查周边' : '高德选点 · 底图加载中'
+  if (trailDate) {
+    caption = trail
+      ? trailDate + (real ? ' · 当日打卡，非行驶轨迹' : ' · 当日本市演示足迹')
+      : '记录来源不同，地图未显示足迹'
+  }
   const select = (p: Place) => {
     setQuery('')
     setOpen(false)
+    showCities(false)
     choose(p)
+  }
+  function enterCity(name: string) {
+    if (name === featuredPlace.city) return select(featuredPlace)
+    const local = places.filter(p => p.city === name)
+    if (!local.length) return
+    const { best } = recommendPlaces(local[0], local, product)
+    select(best?.facts.direct ? best.place : local[0])
   }
   return (
     <section aria-label="走访地图" className="map">
       <div className="sdk" ref={mount} />
-      {!real && three && !fallback && (
+      {demo && three && !fallback && City3D && (
         <City3D
           markers={markers}
           place={place}
           product={product}
+          recommendedId={recommendedId}
           trail={trail}
           choose={select}
           onFallback={() => setFallback(true)}
         />
       )}
-      {!real && (!three || fallback) && (
+      {demo && (!three || fallback || !City3D) && (
         <div className="diagram">
           <Streets />
           {markers.map((p, i) => {
@@ -201,18 +264,18 @@ export function CityMap({
                 style={{ left: p.x + '%', top: p.y + '%' }}
               >
                 {active && (
-                  <div className="range" key={product.id}>
+                  <div className="range" key={product?.id}>
                     <i />
                     <span>500 m</span>
                   </div>
                 )}
-                <button className="pin" onClick={() => select(p)} aria-pressed={active}>
+                <button className="pin" onClick={() => select(p)} aria-pressed={active} data-recommended={p.id === recommendedId || undefined}>
                   <span className="bubble">
                     <Icon size={18} />
                   </span>
                   <span className="pin-name">
                     {p.name}
-                    <b>{buildStrategy(p, product).score}</b>
+                    {product && <b>{buildStrategy(p, product).score}</b>}
                   </span>
                 </button>
                 <span className={'zone zone-' + i}>{p.district}</span>
@@ -243,95 +306,110 @@ export function CityMap({
           ))}
         </div>
       )}
-      <div className="map-tools">
-        <form
-          className="search"
-          onSubmit={(e) => {
-            e.preventDefault()
-            if (!query.trim()) return
-            if (real) {
-              setOpen(false)
-              search(query.trim())
-            } else if (results[0]) select(results[0])
-          }}
-          onBlur={(e) => {
-            if (!e.currentTarget.contains(e.relatedTarget)) setOpen(false)
-          }}
-        >
-          <button aria-label="搜索">
-            <Search />
-          </button>
-          <input
-            type="search"
-            aria-label="搜索地点"
-            placeholder={real ? '用高德搜索地点，回车确认' : '搜索演示城市、商圈或地标'}
-            value={query}
-            onFocus={() => setOpen(true)}
-            onChange={(e) => {
-              setQuery(e.target.value)
-              setOpen(true)
-            }}
-            onKeyDown={(e) => {
-              if (e.key === 'Escape') setOpen(false)
-            }}
-          />
-          {query && (
-            <button
-              type="button"
-              aria-label="清除搜索"
-              onClick={() => {
-                setQuery('')
+      {status !== 'loading' && (
+        <div className="map-tools">
+          <form
+            className="search"
+            onSubmit={(e) => {
+              e.preventDefault()
+              if (!query.trim()) return
+              if (real) {
                 setOpen(false)
-              }}
-            >
-              <X />
+                search(mapSearchText(query))
+              } else if (results[0] && query.trim().replace(/市$/, '') === results[0].city) enterCity(results[0].city)
+              else if (results[0]) select(results[0])
+              else {
+                setOpen(false)
+                openApi(query.trim())
+              }
+            }}
+            onBlur={(e) => {
+              if (!e.currentTarget.contains(e.relatedTarget)) setOpen(false)
+            }}
+          >
+            <button aria-label="搜索">
+              <Search />
             </button>
-          )}
-          {open && !real && (
-            <div className="results">
-              {results.map((p) => (
-                <button type="button" key={p.id} onClick={() => select(p)}>
-                  <MapPin />
-                  {p.name}
-                  <small>{p.city}</small>
+            <input
+              type="search"
+              aria-label="搜索地点"
+              placeholder={real ? '城市、区名或地点' : '搜索地点，如模速空间'}
+              maxLength={80}
+              value={query}
+              onFocus={() => setOpen(true)}
+              onChange={(e) => {
+                if (real) cancelQuery()
+                setQuery(e.target.value)
+                setOpen(true)
+              }}
+              onKeyDown={(e) => {
+                if (e.key === 'Escape') setOpen(false)
+              }}
+            />
+            {query && (
+              <button
+                type="button"
+                aria-label="清除搜索"
+                onClick={() => {
+                  if (real) cancelQuery()
+                  setQuery('')
+                  setOpen(false)
+                }}
+              >
+                <X />
+              </button>
+            )}
+            {open && !real && (
+              <div className="results">
+                {results.map((p) => (
+                  <button type="button" key={p.id} onClick={() => select(p)}>
+                    <MapPin />
+                    {p.name}
+                    <small>{p.city}</small>
+                  </button>
+                ))}
+                {!results.length && (
+                  <button type="button" onClick={() => { setOpen(false); openApi(query.trim()) }}>
+                    连接高德，搜索更多地点 <ArrowUpRight />
+                  </button>
+                )}
+              </div>
+            )}
+          </form>
+          {!real && (
+            <div className="cities" role="group" aria-label="切换演示城市">
+              {visibleCities.map((c) => (
+                <button
+                  key={c}
+                  aria-label={c}
+                  aria-pressed={c === city}
+                  title={c === featuredPlace.city ? '上海 · 模速空间' : c}
+                  className={c === city ? 'chosen' : ''}
+                  onClick={() => enterCity(c)}
+                >
+                  {c}
+                  {c === featuredPlace.city && c !== city && <span>· 模速空间</span>}
                 </button>
               ))}
-              {!results.length && (
-                <button type="button" onClick={openApi}>
-                  连接高德，搜索更多地点 <ArrowUpRight />
-                </button>
-              )}
+              <button aria-label="更多城市" title="更多城市" onClick={() => showCities(true)}><Ellipsis /></button>
             </div>
           )}
-        </form>
-        {!real && (
-          <div className="cities">
-            {['杭州', '上海', '北京'].map((c) => (
-              <button
-                key={c}
-                className={c === city ? 'chosen' : ''}
-                onClick={() => select(places.find((p) => p.city === c)!)}
-              >
-                {c}
-              </button>
-            ))}
-          </div>
-        )}
-        {real && canTilt && (
-          <button className="dimension" onClick={switchTilt} aria-label={tilt ? '切换到 2D' : '切换到 3D'}>
-            {tilt ? '2D' : '3D'}
-          </button>
-        )}
-        {!real && !fallback && (
-          <button
-            className="dimension"
-            aria-label={three ? '切换到 2D' : '切换到 3D'}
-            onClick={() => setThree(!three)}
-          >
-            {three ? '2D' : '3D'}
-          </button>
-        )}
-      </div>
+          {real && canTilt && (
+            <button className="dimension" onClick={switchTilt} aria-label={tilt ? '切换到 2D' : '切换到 3D'}>
+              {tilt ? '2D' : '3D'}
+            </button>
+          )}
+          {!real && !fallback && (
+            <button
+              className="dimension"
+              aria-label={three ? '切换到 2D' : '切换到 3D'}
+              onClick={() => setThree(!three)}
+            >
+              {three ? '2D' : '3D'}
+            </button>
+          )}
+        </div>
+      )}
       {real && (
         <div className="zoom">
           <button onClick={() => zoom(1)} title="放大">
@@ -350,22 +428,37 @@ export function CityMap({
           {busy ? '查询高德周边场所…' : '正在连接高德地图…'}
         </div>
       )}
+      {real && basemap === 'delayed' && (
+        <div className="base-notice" role="status">
+          <span>底图尚未就绪，仍可查看高德地点。</span>
+          <button onClick={retryView} disabled={busy}>重载底图</button>
+        </div>
+      )}
       <div className="map-caption">
-        <span>
-          {real
-            ? trail
-              ? '按打卡顺序连线 · 非行驶轨迹'
-              : '点击地图任意位置分析周边'
-            : fallback
-              ? '2D 示意图 · 当前设备无法开启 3D'
-              : three
-                ? '拖动旋转 · 点击建筑选点 · 模拟数据'
-                : '演示示意图 · 点位与距离为模拟数据'}
+        <span className={real ? 'live-source' : 'demo-source'} title={fallback && demo ? '当前设备无法开启 3D，已自动使用 2D' : undefined}>
+          {status === 'loading' ? '连接中 · 请稍候' : caption}
         </span>
         <button onClick={compare} disabled={status === 'loading'}>
           区域对比 <ArrowUpRight />
         </button>
       </div>
+      {otherCities && demo && (
+        <Modal title="切换城市" subtitle="选择演示城市，或连接高德检索全国地点。演示地图中的位置、距离与周边场所仅供练习。" close={() => showCities(false)}>
+          <div className="city-list">
+            {['上海', '杭州', '北京', '深圳', '广州'].map(name => {
+              const options = places.filter(p => p.city === name)
+              return (
+                <button key={name} aria-pressed={name === city} onClick={() => enterCity(name)}>
+                  <b>{name}</b><small>{options.map(p => p.name).join('、')}</small><ArrowUpRight />
+                </button>
+              )
+            })}
+          </div>
+          <button className="secondary full" onClick={() => { showCities(false); openApi() }}>
+            <Search /> 通过高德查找其他城市
+          </button>
+        </Modal>
+      )}
     </section>
   )
 }

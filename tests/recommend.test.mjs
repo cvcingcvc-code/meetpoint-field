@@ -1,0 +1,54 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { featuredPlace, places, products, searchDemo } from '../src/data.ts'
+import { recommendPlaces } from '../src/recommend.ts'
+import { explainPlace } from '../src/strategy.ts'
+
+const [flow, study, voice] = products
+
+test('上海推荐随客群更新，区域筛选不污染当前选择和原始样本', () => {
+  const original = structuredClone(places)
+  const first = recommendPlaces(featuredPlace, places, flow)
+  assert.deepEqual(first.rows.map(({place})=>place.id), ['sh-mosu','sh-tech','sh-expo'])
+  assert.deepEqual(first.rows.map(({card})=>card.score), [95,90,85])
+  assert.match(first.best.facts.reason, /5 处办公.*销售负责人/)
+  const pudong = recommendPlaces(featuredPlace, places, flow,'浦东新区')
+  assert.deepEqual(pudong.rows.map(({place})=>place.id),['sh-tech','sh-expo'])
+  const content = recommendPlaces(featuredPlace, places, voice)
+  assert.equal(content.best.place.id,'sh-expo')
+  assert.equal(content.rows.find(r=>r.place.id==='sh-mosu').facts.direct,false)
+  assert.equal(recommendPlaces(featuredPlace, places, flow, '海淀区').scope,'')
+  assert.deepEqual(places,original)
+})
+
+test('杭州、北京和新增演示场景能按档案和目标客群给出不同的优先地点', () => {
+  const first = (name, product) => recommendPlaces(searchDemo(name)[0],places,product).best.place
+  assert.equal(first('杭州',flow).id,'hz-tech')
+  assert.equal(first('杭州',study).id,'hz-school')
+  assert.equal(first('杭州',voice).id,'hz-retail')
+  assert.equal(first('北京',study).id,'bj-school')
+  assert.equal(first('北京市', { ...flow, id:'custom-test', audience:'软件工程师和创业团队' }).id,'bj-office')
+  assert.equal(first('广州',voice).id,'gz-retail')
+  assert.equal(first('深圳',flow).id,'sz-office')
+  assert.equal(searchDemo('深圳市南山区深圳湾科技生态园')[0].source,'demo')
+  for (const place of places) {
+    assert.equal(place.source,'demo')
+    assert.ok(place.rawPois.every(p=>p.lng==null&&p.lat==null))
+  }
+})
+
+test('只比较同城同来源已查地点，去重后保留最新样本，无足够证据不硬推', () => {
+  const selected={...featuredPlace,source:'amap',id:'a',city:'上海市'}
+  const old={...selected,rawPois:[],poIs:[]}
+  const options=[featuredPlace,old,{...selected,id:'b',city:'上海',radius:1000},{...selected,id:'c',city:'北京'}]
+  const result=recommendPlaces(selected,options,flow)
+  assert.equal(result.rows.length,2)
+  assert.ok(result.tied)
+  assert.ok(result.mixedRadius)
+  assert.equal(result.rows[0].place,selected)
+  assert.equal(recommendPlaces(old,[featuredPlace],flow).best,undefined)
+  assert.equal(explainPlace(old,flow).supported,false)
+  const unknown={...selected,city:'未知城市'}
+  assert.equal(recommendPlaces(unknown,[{...unknown,id:'d'}],flow).rows.length,1)
+  assert.ok(recommendPlaces(featuredPlace,places).rows.every(r=>r.card.score===0&&!r.facts.direct))
+})

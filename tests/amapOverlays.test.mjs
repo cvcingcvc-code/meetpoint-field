@@ -34,9 +34,21 @@ function fixture() {
     setFitView(...args) { fit.push(args) },
     setZoomAndCenter(...args) { zoom.push(args) },
   }
-  const draw = (view) => drawAmapOverlays({ map, sdk }, view, (msg) => notices.push(msg), doc)
+  const draw = (view, reframe) => drawAmapOverlays({ map, sdk }, view, (msg) => notices.push(msg), doc, reframe)
   return { map, sdk, created, removed, notices, zoom, fit, draw }
 }
+
+test('仅更新标记或重建底图时不拉回视角，重复清理不会移除两次', () => {
+  for (const view of [selection, [route[0]], route]) {
+    const { draw, created, removed, fit, zoom, notices } = fixture()
+    const clear = draw(view, false)
+    assert.ok(created.length)
+    assert.deepEqual([fit, zoom, notices], [[], [], []])
+    clear()
+    clear()
+    assert.deepEqual(removed, created)
+  }
+})
 
 test('同坐标按原顺序显示每次推广与调研的编号和颜色，连线仍经过全部微点', () => {
   const a = { lng: 120.012, lat: 30.281 }

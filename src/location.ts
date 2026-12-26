@@ -1,16 +1,19 @@
-import type { MicroSpot, Place, Point, Strategy, Visit, VisitResult } from './types'
-import type { PlanStop } from './planning'
+import type { MeetingGoal, MeetingGuide, MicroSpot, Place, Point, Strategy, Visit, VisitResult } from './types'
+import { sameSpot, type PlanStop } from './planning.ts'
+import { readPoint } from './spatial.ts'
 
 // 计划只指定地点。只有回看足迹时，才随成功的定位一起恢复用途。
 export type Destination = Pick<PlanStop, 'source' | 'placeId' | 'spotName'> & {
   center: Point | null
+  spotPoint?: Point
   spotKind?: Visit['spotKind']
   purpose?: VisitResult['purpose']
+  goal?: MeetingGoal
 }
 
 export function planDestination(stop: PlanStop): Destination {
   const { source, placeId, spotName, lng, lat } = stop
-  return { source, placeId, spotName, center: { lng, lat } }
+  return { source, placeId, spotName, center: { lng, lat }, spotPoint: stop.spotPoint }
 }
 
 export function visitDestination(visit: Visit, purpose: VisitResult['purpose']): Destination {
@@ -22,7 +25,9 @@ export function visitDestination(visit: Visit, purpose: VisitResult['purpose']):
   const oldCenter = source === 'amap' && center && visit.areaName === spotName &&
     visit.lng === center.lng && visit.lat === center.lat
   const spotKind = visit.spotKind ?? (oldCenter ? 'center' : undefined)
-  return { source, placeId, spotName, center, purpose, spotKind }
+  const goal = visit.purpose === 'conversation' ? visit.goal : undefined
+  const spotPoint = source === 'amap' && spotKind !== 'center' ? readPoint(visit) ?? undefined : undefined
+  return { source, placeId, spotName, center, purpose, spotKind, goal, spotPoint }
 }
 
 // 空字符串沿用默认首项，null 表示明确选中了中心，即使重新查询后出现候选也不代选。
@@ -38,17 +43,20 @@ export function captureRecording(
   card: Strategy,
   selectedSpot: string | null,
   purpose: VisitResult['purpose'],
+  guide?: MeetingGuide,
 ) {
+  if (purpose === 'conversation' && !guide) return
   const point = card.micro[candidateIndex(card.micro, selectedSpot)]
   if (selectedSpot && !point) return
   const spotKind: Visit['spotKind'] = point ? 'candidate' : 'center'
-  return { place, productId, card, purpose, point: point ?? place, spotKind }
+  return { place, productId, card, purpose, point: point ?? place, spotKind, guide }
 }
 
 export function restoreSelection(target: Destination, place: Place, micro: MicroSpot[]) {
   if (target.source !== place.source || target.placeId !== place.id || !target.spotName) return null
   if (target.spotKind === 'center') return { place, spotName: null, purpose: target.purpose }
-  if (candidateIndex(micro, target.spotName) >= 0) {
+  const match = micro[candidateIndex(micro, target.spotName)]
+  if (match && sameSpot(target.spotPoint, match)) {
     return { place, spotName: target.spotName, purpose: target.purpose }
   }
   // 旧演示足迹没有高德中心 ID，保留原先的同名无候选判断。
@@ -71,7 +79,7 @@ export function createPlaceQuery(setBusy: (busy: boolean) => void) {
   async function run(
     lookup: Lookup,
     accept: (place: Place) => void,
-    fail: () => void,
+    fail: (error: unknown) => void,
     key?: string,
   ) {
     // 同一地点的连续定位可以共享查询，但只执行最后一次操作的回调。
@@ -85,8 +93,8 @@ export function createPlaceQuery(setBusy: (busy: boolean) => void) {
     try {
       if (!shared) task.result = lookup(controller.signal)
       place = await task.result
-    } catch {
-      if (active === task) fail()
+    } catch (error) {
+      if (active === task) fail(error)
     }
     if (active !== task) return
     active = undefined

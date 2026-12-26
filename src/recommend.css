@@ -1,0 +1,271 @@
+/* 区域推荐与会面点共用地图下方的控制区。 */
+.recommendations {
+  flex: none;
+  border-top: 1px solid var(--line);
+  padding: 10px 18px 15px;
+  min-width: 0;
+}
+.recommendations .row { justify-content: flex-start; gap: 10px; margin-bottom: 7px; }
+.recommendations h3 { color: var(--ink); font-size: 14px; gap: 6px; }
+.recommendations h3 svg { color: var(--green); }
+.recommendations .row > small { font-size: 12px; }
+.area-filter {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--green);
+  position: relative;
+  font-size: 13px;
+  line-height: 32px;
+  font-weight: 600;
+  max-width: 44%;
+  padding: 0 4px;
+  border-radius: 8px;
+}
+.area-filter span { text-overflow: ellipsis; overflow: hidden; white-space: nowrap; }
+.area-filter:focus-within { outline: 2px solid #e67743; }
+.area-filter:hover { background: var(--light); }
+.area-filter svg { height: 14px; width: 14px; flex: none; }
+.area-filter select { position: absolute; inset: 0; height: 100%; opacity: 0; cursor: pointer; }
+.recommend-list {
+  display: flex;
+  overflow-x: auto;
+  gap: 8px;
+  scroll-snap-type: x proximity;
+  overscroll-behavior-inline: contain;
+  scrollbar-width: thin;
+  scrollbar-color: #d2e6df transparent;
+}
+.recommend-list button {
+  position: relative;
+  scroll-snap-align: start;
+  border: 1px solid #dfe7e3;
+  background: #fbfcfa;
+  border-radius: 12px;
+  text-align: left;
+  justify-content: flex-start;
+  flex: 1 0 126px;
+  min-width: 0;
+  padding: 9px 11px;
+  gap: 10px;
+  color: var(--ink);
+}
+.recommend-list button > span {
+  font-size: 13px;
+  color: var(--green);
+  flex: none;
+  display: grid;
+  place-items: center;
+  border-radius: 8px;
+  height: 25px;
+  width: 25px;
+  background: #e7efeb;
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+}
+.recommend-list button > div { min-width: 0; }
+.recommend-list button b,
+.recommend-list button small { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.recommend-list button b { font-size: 14px; }
+.recommend-list button small { margin-top: 2px; font-size: 11px; }
+.recommend-list button[aria-pressed=true] { background: #eaf5ef; color: #0f5042; border-color: #86bba8; }
+.recommend-list button:first-child > span { background: #155d4d; color: white; }
+.recommend-list button:hover { border-color: #73af98; }
+.recommend-list button:focus-visible { outline-offset: -3px; }
+.recommend-list p { font-size: 13px; color: var(--muted); padding: 6px 0; }
+.pin[data-recommended] .pin-name::before,
+.pin3d[data-recommended]::before {
+  content: '首选';
+  color: white;
+  font-size: 11px;
+  line-height: 18px;
+  position: absolute;
+  font-weight: 600;
+  border-radius: 6px;
+  padding: 0 6px;
+  background: #125647;
+  border: 1px solid #ffffffed;
+  top: -7px;
+  left: calc(50% + 17px);
+}
+.pin3d[data-recommended]::before { top: -16px; left: 3px; }
+.pin[aria-pressed=true] .pin-name::before, .pin3d[aria-pressed=true]::before { background: #b74925; }
+.city-list { margin-bottom: 18px; }
+.city-list button {
+  width: 100%;
+  display: grid;
+  grid-template-columns: 40px minmax(0,1fr) 18px;
+  padding: 13px 11px;
+  gap: 7px;
+  text-align: left;
+  border-radius: 10px;
+}
+.city-list button[aria-pressed=true], .city-list button:hover { background: var(--light); color: var(--green); }
+.city-list button small { font-size: 13px; }
+.sdk button.amap-spot[data-place]::after { content: ' · ' attr(data-place); }
+.meet-here {
+  display: grid;
+  gap: 7px;
+  padding: 10px 12px 12px;
+  margin: 10px 0;
+  border-radius: 12px;
+  background: #f7f9f6;
+  font-size: 13px;
+  color: #465e57;
+}
+.meet-here > div {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+.meet-here > div:first-child:has(b) { align-items: center; }
+.meet-here > div > svg { flex: none; width: 15px; height: 15px; margin-top: 3px; }
+.meet-here button.link { margin-left: auto; font-size: 12px; flex: none; min-height: 29px; }
+.meet-here b { color: var(--ink); }
+.hypothesis .why-place { color: var(--muted); font-size: 13px; }
+.intro > div:first-child { min-width: 0; }
+.caption { flex-wrap: wrap; overflow-wrap: anywhere; }
+.map-setup p { overflow-wrap: anywhere; }
+.map-tools .cities { flex: none; }
+@media (min-width: 901px) and (max-width: 1250px) {
+  .recommend-list button { flex-basis: 130px; gap: 6px; padding: 8px; }
+  .recommend-list button b { font-size: 13px; }
+  .map-tools .search { flex: 1; }
+}
+@media (min-width: 901px) and (max-height: 665px) {
+  .recommendations { padding: 3px 13px 7px; }
+  .recommendations .row { margin: 0; }
+  .recommend-list button { padding: 4px 9px; }
+  .brief { min-height: 63px; padding-block: 8px; }
+  .left .map-caption { bottom: 9px; }
+  .left .map-tools { top: 9px; }
+  .top { height: 60px; }
+}
+@media (max-width: 900px) {
+  .left.with-recommendations { height: auto; }
+  .with-recommendations .map { flex: none; height: clamp(302px, 38dvh, 386px); }
+  .recommendations { padding: 6px 12px 11px; }
+  .recommendations .row { gap: 7px; margin-bottom: 5px; }
+  .recommend-list button { flex-basis: 120px; padding: 7px; gap: 5px; }
+  .recommend-list button b { font-size: 13px; }
+  .recommend-list button > span { height: 21px; width: 21px; }
+  .map-tools .cities button span { display: none; }
+  .sdk button.amap-spot[data-place]::after { content: none; }
+  .sdk .amap-spot { touch-action: manipulation; }
+  .zoom { top: 20%; right: 9px; }
+}
+@media (max-width: 620px) {
+  .recommendations { padding: 4px 8px 9px; }
+  .recommendations h3 { font-size: 13px; }
+  .recommendations .row > small { font-size: 11px; }
+  .recommend-list { gap: 5px; scrollbar-width: none; }
+  .recommend-list button { flex: 1 0 104px; padding: 7px; gap: 0; text-align: center; justify-content: center; }
+  .recommend-list button b { font-size: 12px; }
+  .recommend-list button small { font-size: 11px; }
+  .recommend-list button > span { display: none; }
+  .recommend-list button i {
+    position: absolute;
+    height: 6px;
+    width: 6px;
+    left: 6px;
+    top: 6px;
+    background: var(--green);
+    border-radius: 50%;
+  }
+  .area-filter { font-size: 12px; gap: 3px; }
+  .map-tools .cities button { min-height: 30px; padding: 0 6px; }
+  .map-tools .cities button:last-child { padding-inline: 5px; }
+  .pin[data-recommended] .pin-name::before { font-size: 10px; line-height: 16px; padding: 0 4px; top: -4px; left: calc(50% + 11px); }
+  .pin3d[data-recommended]::before { font-size: 10px; line-height: 16px; top: -13px; }
+  .place-options small { font-size: 11px; }
+  .place-options button { gap: 6px; grid-template-columns: 17px minmax(0,1fr) 14px; }
+  .place-options { gap: 6px; }
+  .meet-here { padding: 8px 10px 10px; }
+}
+@media (max-width: 360px) {
+  .recommend-list button { flex-basis: 92px; padding: 6px 3px; }
+  .recommend-list button i, .area-filter > svg:first-child { display: none; }
+  .map-tools .cities button { padding-inline: 4px; }
+  .map-tools .cities button:last-child { padding-inline: 3px; }
+  .map-tools .cities { padding: 2px; }
+  .map-tools .dimension { width: 31px; height: 34px; }
+}
+.diagram { container-type: size; }
+.with-recommendations .range { width: clamp(108px,min(17vw,38cqh),230px); }
+.range span { left: 10%; top: 24%; }
+.intro, .opener, .candidate { scroll-margin-block-start: 12px; }
+.opener:focus-visible { outline: 2px solid #72a796; outline-offset: 2px; }
+@media (min-width:901px) {
+  .scroll:has(.opener) { padding-top: 20px; }
+  .evidence { margin-block: 10px 13px; padding-bottom: 13px; }
+  .hypothesis p { line-height: 1.55; margin-block: 5px; }
+  .opener { margin-top: 14px; }
+}
+@media (max-width:900px) {
+  .intro, .opener, .candidate { scroll-margin-block-start: 75px; }
+  .shell aside:has(.opener) { padding-bottom: calc(66px + env(safe-area-inset-bottom)); }
+  .shell aside:has(.opener) .panel-foot {
+    position: fixed;
+    bottom: 0;
+    left: 0;
+    right: 0;
+    border-radius: 0;
+    z-index: 9;
+    background: #fff;
+    box-shadow: 0 -6px 18px #14322509;
+  }
+  .left.with-recommendations { scroll-margin-top: 68px; }
+  .map-caption span { max-width: 65%; }
+  .recommend-list button { scroll-margin-bottom: 80px; }
+}
+@media (max-width:620px) {
+  .shell aside:has(.opener) .panel-foot button { padding-inline: 9px; }
+  .with-recommendations .range { width: 98px; }
+  .meet-here .link { min-height: 36px; }
+}
+@media (max-height:640px) and (max-width:620px) {
+  .with-recommendations .map { height: 267px; }
+  .with-recommendations .brief { min-height: 50px; }
+  .map-caption { bottom: 9px; }
+}
+
+.base-notice {
+  position: absolute;
+  z-index: 3;
+  bottom: 64px;
+  left: 14px;
+  max-width: calc(100% - 80px);
+  box-shadow: var(--shadow);
+  background: #fffcf6;
+  border-radius: 12px;
+  border: 1px solid #efd3b9;
+  display: flex;
+  gap: 8px;
+  padding: 4px 11px;
+  align-items: center;
+  color: #8b461e;
+  font-size: 13px;
+}
+.base-notice button { min-height: 39px; font-weight: 600; flex: none; text-decoration: underline; }
+.spot-links { display: flex; flex-wrap: wrap; column-gap: 12px; }
+.spot-links .link { min-height: 37px; padding-inline: 0; font-size: 12px; }
+.active-spot-caption {
+  margin: 6px 2px 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--green);
+  max-height: 54px;
+  overflow-y: auto;
+}
+.near-map button > span { background: var(--green); color: white; }
+.near-map button[aria-pressed=true] > span { background: #b54a20; }
+@media (max-width: 620px) {
+  .map > .zoom { top: 54px; flex-direction: row; }
+  .near-map button { text-align: left; justify-content: flex-start; gap: 4px; }
+  .near-map button > span { display: grid; width: 17px; height: 20px; border-radius: 6px; font-size: 11px; }
+  .near-map button small { font-size: 10px; }
+  .base-notice { bottom: 54px; left: 8px; max-width: calc(100% - 64px); font-size: 12px; }
+}

@@ -92,3 +92,50 @@ test('标注模拟来源，Markdown 表格、标题和反馈不执行用户输�
   assert.ok(report.includes('测试\\|区'))
   assert.doesNotMatch(report, /\n## 标题|!\[图\]\(/)
 })
+
+test('两日推广按总量得到 25%，第七天有效，第八天、其他产品和来源排除', () => {
+  const prior = { ...pitch, date: '2026-01-02', reach: 2, trials: 1, leads: 1 }
+  const boundary = { ...research, date: '2025-12-28', reach: 0, evidenceCount: 0 }
+  const result = week([pitch, research, prior, boundary, { ...pitch, date: '2025-12-27' },
+    { ...pitch, productId: 'other' }, { ...pitch, source: 'demo' }])
+  assert.deepEqual([result.reach, result.trials, result.leads, result.rate], [12, 4, 3, 25])
+  assert.deepEqual([result.research.reach, result.research.evidenceCount], [10, 3])
+  assert.equal(result.activeDays, 3)
+  assert.equal(result.days[6].rate, 20)
+  assert.equal(result.days[0].visits[0], boundary)
+  assert.equal(week([prior]).activeDays, 1)
+})
+
+test('同属浦东新区的点位分开，重复站点合并，保留早于最近三条的反例与下一步，所有用户文本转义', () => {
+  const a = { ...pitch, placeId: 'sh-tech', areaName: '张江科学城', spotName: '服务站' }
+  const b = { ...pitch, placeId: 'sh-expo', areaName: '上海世博展览馆', spotName: '服务站' }
+  const counter = { ...a, feedback: '现有做法够用', note: '负责人已分好，仍要重复录入', next: '对照两组不同方法' }
+  const rows = [counter, a, a, b]
+  const summary = week(rows)
+  assert.equal(summary.regions.length, 1)
+  const [region] = summary.regions
+  assert.deepEqual(region.spots.map((s) => [s.name, s.reach]), [['张江科学城 / 服务站', 30], ['上海世博展览馆 / 服务站', 10]])
+  assert.equal(region.counter, counter)
+  assert.equal(region.action, counter)
+  assert.deepEqual(region.recent, [b, a, a])
+  const text = buildWeeklyReport(summary)
+  for (const word of ['张江科学城', '上海世博展览馆', '反例线索', '重复录入', '对照两组不同方法']) assert.ok(text.includes(word))
+  const bad = { ...a, next: '复测\n# 标题', spotName: '地点|1', areaName: '<img onerror=1>' }
+  const escaped = buildWeeklyReport(week([bad]))
+  assert.ok(escaped.includes('\\<img onerror=1\\> / 地点\\|1 · 复测 \\# 标题'))
+  assert.doesNotMatch(escaped, /\n# 标题|(?<!\\)<img|地点\|1/)
+})
+
+test('备注中提及“反例”不能自动判定立场，明确拒绝的记录不作为跟进任务', () => {
+  const r = week([{ ...research, note: '未见反例', feedback: '明确拒绝', next: '不该推送' }]).regions[0]
+  assert.equal(r.counter, undefined)
+  assert.equal(r.action, undefined)
+})
+
+test('近期反例只引用一次，保留调研用途、原声与走访者填写的下一步', () => {
+  const record = { ...research, feedback: '反例', note: '会后就分好了负责人', next: '比较录入步骤' }
+  const report = buildWeeklyReport(week([record]))
+  assert.match(report, /反例线索.*科技园 · 调研 · 反例 · 会后就分好了负责人/)
+  assert.equal(report.match(/会后就分好了负责人/g)?.length, 1)
+  assert.match(report, /记录的下一步.*比较录入步骤/)
+})

@@ -8,7 +8,8 @@ import './city3d.css'
 type Props = {
   markers: Place[]
   place: Place
-  product: Product
+  product?: Product
+  recommendedId?: string
   choose: (p: Place) => void
   trail: Visit[] | null
   onFallback: () => void
@@ -232,12 +233,24 @@ function makeCity(scene: THREE.Scene, markers: Place[]) {
 
   // Batch the whole city in three draw calls. Landmark IDs also drive ray picking.
   const material = new THREE.MeshLambertMaterial()
+  // 只在建城时排序。拖动期间只绘制批次前段，保留地标的完整几何和拾取 ID。
+  function levels(parts: Part[], keep: (part: Part, index: number) => boolean) {
+    const main: Part[] = []
+    const details: Part[] = []
+    parts.forEach((part, index) => (keep(part, index) ? main : details).push(part))
+    return { parts: main.concat(details), movingCount: main.length }
+  }
+  const buildings = levels(boxes, ({ matrix, landmark }) => {
+    // 保留地块、桥面和楼体，静止后再画窗框、路面标线和细小的树干。
+    const { 0: w, 5: h, 10: d } = matrix.elements
+    return landmark >= 0 || w >= 2 || d >= 2 || (h >= 0.25 && w >= 0.5)
+  })
   const batches = [
-    [boxes, new THREE.BoxGeometry()],
-    [trees, new THREE.IcosahedronGeometry(1, 0)],
-    [cylinders, new THREE.CylinderGeometry(0.5, 0.5, 1, 36)],
+    [buildings, new THREE.BoxGeometry()],
+    [levels(trees, (_, i) => i % 4 === 0), new THREE.IcosahedronGeometry(1, 0)],
+    [{ parts: cylinders, movingCount: cylinders.length }, new THREE.CylinderGeometry(0.5, 0.5, 1, 36)],
   ] as const
-  const models = batches.map(([parts, geometry]) => {
+  const models = batches.map(([{ parts, movingCount }, geometry]) => {
     const mesh = new THREE.InstancedMesh(geometry, material, parts.length)
     parts.forEach(({ matrix, color }, i) => {
       mesh.setMatrixAt(i, matrix)
@@ -245,7 +258,7 @@ function makeCity(scene: THREE.Scene, markers: Place[]) {
     })
     mesh.castShadow = mesh.receiveShadow = true
     scene.add(mesh)
-    return { mesh, parts }
+    return { mesh, parts, movingCount }
   })
   const range = new THREE.Mesh(
     new THREE.RingGeometry(2.15, 2.22, 96),
@@ -276,7 +289,13 @@ function makeCity(scene: THREE.Scene, markers: Place[]) {
     const landmark = model?.parts[result.instanceId].landmark
     return landmark == null ? undefined : markers[activeSites.indexOf(landmark)]
   }
-  return { select, hit, anchors: activeSites.map((i) => sites[i]) }
+  function detail(moving: boolean) {
+    for (const { mesh, parts, movingCount } of models) {
+      mesh.count = moving ? movingCount : parts.length
+      mesh.receiveShadow = !moving
+    }
+  }
+  return { select, hit, detail, anchors: activeSites.map((i) => sites[i]) }
 }
 
 function positionLabels(host: HTMLElement, points: Coordinate[], width: number, height: number) {
@@ -291,8 +310,11 @@ function positionLabels(host: HTMLElement, points: Coordinate[], width: number, 
     const x = clamp(point.x, 7 + w / 2, width - w / 2 - 7)
     const y = clamp(point.y - h / 2 - 14, 70 + h / 2, height - 55 - h / 2)
     const choices = [0, -1, 1, -2, 2, -3, 3].flatMap((offset) =>
-      [0, -1, 1].map((shift) => ({
-        x: clamp(x + shift * w * 0.6, 7 + w / 2, width - w / 2 - 7),
+      // 窄屏优先紧贴缩放控件左侧或相邻标签，避免整行移到另一栋楼上。
+      [x, x - w * .6, x + w * .6, ...occupied.flatMap(item => [
+        item.x - (item.w + w) / 2 - 4, item.x + (item.w + w) / 2 + 4,
+      ])].map((candidate) => ({
+        x: clamp(candidate, 7 + w / 2, width - w / 2 - 7),
         y: clamp(y + offset * (h + 7), 70 + h / 2, height - 55 - h / 2),
       })),
     )
@@ -335,7 +357,7 @@ export function City3D(props: Props) {
     } catch {
       return fallback()
     }
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.75))
+    const pixelRatio = Math.min(window.devicePixelRatio || 1, 1.5)
     renderer.shadowMap.enabled = true
     renderer.shadowMap.type = THREE.PCFSoftShadowMap
     renderer.shadowMap.autoUpdate = false
@@ -347,7 +369,7 @@ export function City3D(props: Props) {
     const sun = new THREE.DirectionalLight('#fff9eb', 1.81)
     sun.position.set(-10, 18, 6)
     sun.castShadow = true
-    sun.shadow.mapSize.set(1536, 1536)
+    sun.shadow.mapSize.set(1024, 1024)
     Object.assign(sun.shadow.camera, { left: -16, right: 16, bottom: -16, top: 16, near: 0.1, far: 55 })
     sun.shadow.normalBias = 0.018
     sun.shadow.bias = -0.0003
@@ -358,12 +380,18 @@ export function City3D(props: Props) {
       zoom = 1,
       frame = 0
     let selected = ''
+    let settling = 0
+    let moving = false
     const route = host.querySelectorAll('polyline')
     const ray = new THREE.Raycaster()
     function draw() {
       frame = 0
       const { clientWidth: width, clientHeight: height } = host
       if (!width || !height) return
+      // 拖动期间降低底图采样，文字和点击坐标始终使用 CSS 像素。
+      const ratio = moving ? Math.min(pixelRatio * 0.7, Math.sqrt(200000 / (width * height))) : pixelRatio
+      if (canvas.width !== Math.floor(width * ratio) || canvas.height !== Math.floor(height * ratio))
+        renderer.setDrawingBufferSize(width, height, ratio)
       if (selected !== current.current.place.id) {
         selected = current.current.place.id
         city.select(selected)
@@ -381,6 +409,7 @@ export function City3D(props: Props) {
         45 * Math.cos(tilt) * Math.cos(yaw),
       )
       camera.lookAt(0, target, 0)
+      city.detail(moving)
       renderer.render(scene, camera)
       const points = city.anchors.map(({ x, z, h }) => {
         const pos = new THREE.Vector3(x, h, z).project(camera)
@@ -398,18 +427,29 @@ export function City3D(props: Props) {
     function update() {
       if (!frame) frame = requestAnimationFrame(draw)
     }
-    function resize() {
-      renderer.setSize(host.clientWidth, host.clientHeight, false)
+    function motion() {
+      moving = true
+      window.clearTimeout(settling)
+      if (!pointers.size) settle()
       update()
     }
-    const observer = new ResizeObserver(resize)
+    function settle() {
+      window.clearTimeout(settling)
+      settling = window.setTimeout(() => {
+        moving = false
+        update()
+      }, 400)
+    }
+    const observer = new ResizeObserver(update)
     observer.observe(host)
     const pointers = new Map<number, Coordinate>()
     let start: Coordinate | null = null,
       pinch = 0
     function changeZoom(factor: number) {
-      zoom = clamp(zoom * factor, 0.78, 1.7)
-      update()
+      const next = clamp(zoom * factor, 0.78, 1.7)
+      if (zoom === next) return
+      zoom = next
+      motion()
     }
     function separation() {
       const [a, b] = [...pointers.values()]
@@ -437,11 +477,12 @@ export function City3D(props: Props) {
         start = null
         yaw -= (pos.x - last.x) * 0.008
         tilt = clamp(tilt + (pos.y - last.y) * 0.005, 0.49, 1.26)
-        update()
+        motion()
       }
     }
     function up(e: PointerEvent) {
       pointers.delete(e.pointerId)
+      if (!pointers.size && moving) settle()
       if (start && e.type === 'pointerup') {
         const bounds = canvas.getBoundingClientRect()
         ray.setFromCamera(
@@ -479,10 +520,11 @@ export function City3D(props: Props) {
         update()
       },
     }
-    resize()
+    update()
     return () => {
       events.abort()
       observer.disconnect()
+      window.clearTimeout(settling)
       cancelAnimationFrame(frame)
       actions.current = null
       scene.traverse((item) => {
@@ -494,6 +536,7 @@ export function City3D(props: Props) {
       })
       sun.shadow.dispose()
       renderer.dispose()
+      if (!canvas.isConnected) renderer.forceContextLoss()
     }
   }, [district])
   useEffect(() => {
@@ -501,7 +544,7 @@ export function City3D(props: Props) {
   }, [place.id, product, trail])
   return (
     <div className="city3d" ref={root}>
-      <canvas aria-label="三维城市示意图，可拖动旋转，滚轮或双指缩放" />
+      <canvas key={district} aria-label="三维城市示意图，可拖动旋转，滚轮或双指缩放" />
       <svg className="city3d-overlay" aria-hidden="true">
         <polyline stroke="#fff" strokeWidth="5" />
         <polyline stroke={accent} strokeWidth="3" strokeDasharray="7 4" />
@@ -521,12 +564,13 @@ export function City3D(props: Props) {
             key={p.id}
             type="button"
             className="pin3d"
+            data-recommended={p.id === props.recommendedId || undefined}
             aria-pressed={p.id === place.id}
             onClick={() => choose(p)}
           >
             {stops.length > 0 && <span>{stops.length > 3 ? `${stops.length}次` : stops.join(' · ')}</span>}
             {p.name}
-            <b>{buildStrategy(p, product).score}</b>
+            {product && <b>{buildStrategy(p, product).score}</b>}
           </button>
         )
       })}

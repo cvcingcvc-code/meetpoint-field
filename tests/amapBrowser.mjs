@@ -7,7 +7,9 @@ export const config = { amapKey: ' mock & only ', securityJsCode: ' mock code ' 
 export function browser(protocol = 'https:') {
   const scripts = []
   const timers = new Map()
+  let now = 0
   const host = {
+    performance: { now: () => now },
     location: { protocol },
     document: {
       createElement(tag) {
@@ -25,7 +27,7 @@ export function browser(protocol = 'https:') {
       },
     },
     setTimeout(fn, ms) {
-      timers.set(fn, ms)
+      timers.set(fn, now + ms)
       return fn
     },
     clearTimeout(fn) {
@@ -33,12 +35,15 @@ export function browser(protocol = 'https:') {
     },
   }
   function tick(delay) {
-    for (const [fn, ms] of timers) {
-      if (ms === delay) {
-        timers.delete(fn)
-        fn()
-      }
+    const end = now + delay
+    while (timers.size) {
+      const [fn, deadline] = [...timers].sort((a, b) => a[1] - b[1])[0]
+      if (deadline > end) break
+      now = deadline
+      timers.delete(fn)
+      fn()
     }
+    now = end
   }
   const ready = []
   const fallback = []

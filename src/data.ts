@@ -104,4 +104,49 @@ export const places = [
     高校: ['学生创业中心', '创新学院', '研习活动室', '科研交流站'],
     咖啡: ['校园咖啡', '书店茶室'],
   }),
+  sample('sz-office', '深圳湾科技生态园', '深圳', '南山区', '科技园区', 30, 62, {
+    办公: ['园区接待处', '公共洽谈区', '企业服务台', '项目交流区'],
+    咖啡: ['沿街咖啡店'],
+  }),
+  sample('sz-expo', '深圳会展中心', '深圳', '福田区', '展会', 69, 35, {
+    会展: ['活动咨询台', '参展商交流区', '展会服务台'],
+    餐饮: ['休息区餐厅', '沿街茶室'],
+  }),
+  sample('gz-expo', '广交会展馆', '广州', '海珠区', '展会', 30, 62, {
+    会展: ['活动接待处', '展会咨询台', '展商交流区', '会务服务台'],
+    咖啡: ['场外咖啡店'],
+  }),
+  sample('gz-retail', '天河路商圈', '广州', '天河区', '商圈', 68, 35, {
+    商场: ['品牌体验店', '商场服务台', '零售门店', '街区商店'],
+    餐饮: ['社区餐厅', '小吃店'],
+  }),
 ]
+
+// 初次演练从上海开始。切过城市的用户依然回到自己上次选择的地点。
+export const featuredPlace = places.find((p) => p.id === 'sh-mosu')!
+
+export function lastDemoPlace(id?: string) {
+  return places.find((p) => p.id === id) ?? featuredPlace
+}
+
+export function placeKeyword(place: Pick<Place, 'city' | 'district' | 'name'>) {
+  return [place.city, place.district.replace(/区$/, ''), place.name].join(' ')
+}
+
+export function mapSearchText(input: string) {
+  const text = input.trim()
+  // 只纠正这一处园区的常见听写结果，不改写其他城市或含有相同字样的商户名。
+  return /^(上海市?)?(徐汇区?)?模[式速]空间$/.test(text.replace(/\s/g, ''))
+    ? placeKeyword(featuredPlace)
+    : text
+}
+
+export function searchDemo(input: string) {
+  const terms = mapSearchText(input).replace(/^(上海|杭州|北京|深圳|广州)市/, '$1 ').trim().toLowerCase().split(/\s+/)
+  const matches = places.filter((p) => {
+    const haystack = (p.city + p.district + p.name + p.type).toLowerCase()
+    return terms.every((s) => haystack.includes(s) || (p.city + p.name).toLowerCase().includes(s))
+  })
+  if (!matches.includes(featuredPlace)) return matches
+  return [featuredPlace, ...matches.filter((p) => p !== featuredPlace)]
+}

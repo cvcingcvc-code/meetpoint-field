@@ -24,37 +24,75 @@ export function classify(points: RawPoi[]): Poi[] {
 
 type SDKPoint = { lng?: number; lat?: number; getLng?: () => number; getLat?: () => number }
 export function readPoint(p?: SDKPoint): Point | null {
-  const lng = p?.getLng?.() ?? p?.lng
-  const lat = p?.getLat?.() ?? p?.lat
-  if (typeof lng !== 'number' || typeof lat !== 'number' || !(Math.abs(lng) <= 180 && Math.abs(lat) <= 90))
+  try {
+    const lng = p?.getLng?.() ?? p?.lng
+    const lat = p?.getLat?.() ?? p?.lat
+    if (typeof lng !== 'number' || typeof lat !== 'number' || !(Math.abs(lng) <= 180 && Math.abs(lat) <= 90))
+      return null
+    return { lng, lat }
+  } catch {
     return null
-  return { lng, lat }
+  }
 }
 export type Hit = {
+  id?: string
   name?: string
   type?: string
   address?: string
+  pname?: string
+  province?: string
+  cityname?: string
+  city?: string
+  adname?: string
+  district?: string
   distance?: string | number
   location?: SDKPoint
 }
-export function cleanPois(hits: Hit[], radius: number): RawPoi[] {
+export function textOf(input: unknown): string {
+  const value = Array.isArray(input) ? input[0] : input
+  return typeof value === 'string' ? value.trim() : ''
+}
+
+// 缺少高德距离时使用同一坐标系下两点的球面距离，只作半径筛选和直线距离估计。
+export function distanceMeters(from: Point, to: Point) {
+  const r = Math.PI / 180
+  const a = Math.sin((from.lat - to.lat) * r / 2) ** 2
+    + Math.cos(from.lat * r) * Math.cos(to.lat * r) * Math.sin((from.lng - to.lng) * r / 2) ** 2
+  return 12742000 * Math.asin(Math.min(1, Math.sqrt(a)))
+}
+
+export function cleanPois(hits: Hit[], radius: number, center?: Point): RawPoi[] {
   const seen = new Set<string>()
   const results: RawPoi[] = []
   for (const hit of hits) {
-    const name = hit?.name?.trim()
-    const type = String(hit?.type || '')
+    const name = textOf(hit?.name)
+    const type = textOf(hit?.type)
     if (
       !name ||
-      seen.has(name) ||
       /厕所|停车场|出入口|加油站|公交站|地铁站|ATM|门牌|充电站/.test(name + type)
     )
       continue
     const coords = readPoint(hit.location)
-    const distance = hit.distance == null || hit.distance === '' ? undefined : Number(hit.distance)
-    if (!coords || (distance != null && !(distance >= 0 && distance <= radius))) continue
-    seen.add(name)
-    results.push({ name, type, distance, ...coords })
+    if (!coords) continue
+    const value = hit.distance
+    const supplied = typeof value === 'number' || (typeof value === 'string' && value.trim() !== '')
+    const distance = supplied ? Number(value) : center ? distanceMeters(center, coords) : undefined
+    if (distance != null && !(distance >= 0 && distance <= radius)) continue
+    const id = textOf(hit.id)
+    const key = JSON.stringify([name, coords.lng, coords.lat])
+    if (seen.has(key) || (id && seen.has('id:' + id))) continue
+    seen.add(key)
+    if (id) seen.add('id:' + id)
+    const address = textOf(hit.address)
+    results.push({ name, type, distance, ...coords, ...(address && { address }), ...(!supplied && center && { estimated: true }) })
   }
+  // 同名分店要能分开选择和回看。只用返回的地址或坐标区分，不编造分店名称。
+  const names = results.map((item) => item.name)
+  results.forEach((item, i) => {
+    if (names.indexOf(item.name) === names.lastIndexOf(item.name)) return
+    const unique = item.address && !results.some((p, j) => i !== j && names[j] === names[i] && p.address === item.address)
+    item.name += '（' + (unique ? item.address : item.lng + ', ' + item.lat) + '）'
+  })
   return results
 }
 

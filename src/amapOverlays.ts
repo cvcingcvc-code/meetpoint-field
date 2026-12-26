@@ -3,7 +3,14 @@ import type { MapSession } from './amapSession'
 import type { markerStatus } from './visits'
 
 type Stop = { point: Position; status: ReturnType<typeof markerStatus> }
-type Selection = { center: Position; radius: number; focus?: { point: Position; name: string } }
+type Selection = {
+  center: Position
+  radius: number
+  focus?: { point: Position; name: string }
+  options?: { point: Position; name: string; index: number }[]
+  selected?: string
+  select?: (name: string) => void
+}
 const colors = { strong: '#156554', positive: '#b86428', none: '#556478' }
 
 export function drawAmapOverlays(
@@ -11,9 +18,14 @@ export function drawAmapOverlays(
   view: Stop[] | Selection,
   notify: (message: string) => void,
   doc = document,
+  reframe = true,
 ) {
   const overlays: Overlay[] = []
+  let active = true
+  const detach: (() => void)[] = []
   function clear() {
+    active = false
+    for (const remove of detach.splice(0)) remove()
     let failed = false
     for (const item of overlays.splice(0)) {
       try {
@@ -68,8 +80,8 @@ export function drawAmapOverlays(
             showDir: true,
           }),
         )
-        map.setFitView(overlays, true, [110, 65, 90, 65], 16)
-      } else map.setZoomAndCenter(16, view[0].point, true)
+        if (reframe) map.setFitView(overlays, true, [110, 65, 90, 65], 16)
+      } else if (reframe) map.setZoomAndCenter(16, view[0].point, true)
     } else {
       const { center, radius, focus } = view
       overlays.push(
@@ -85,8 +97,44 @@ export function drawAmapOverlays(
         }),
       )
       mark(center, badge('选点', '#156554'))
-      if (focus) mark(focus.point, badge(focus.name, '#b45223'))
-      map.setZoomAndCenter(focus ? 16 : radius === 500 ? 15 : 14, focus?.point ?? center, true)
+      if (view.options?.length && view.select) {
+        view.options.forEach(({ name, point, index }) => {
+          const picked = name === view.selected
+          const button = doc.createElement('button')
+          button.type = 'button'
+          button.className = 'amap-spot'
+          button.textContent = String(index)
+          if (picked) button.dataset.place = name
+          button.setAttribute('aria-label', '地图会面点 ' + index + ' ' + name)
+          button.setAttribute('aria-pressed', String(picked))
+          button.title = name
+          const marker = new sdk.Marker({ map, position: point, anchor: 'bottom-center', bubble: false,
+            zIndex: picked ? 160 : 130, content: button }) as {
+              on?: (event: string, fn: () => void) => void
+              off?: (event: string, fn: () => void) => void
+            }
+          overlays.push(marker)
+          // 同一次点击可能同时触发 SDK 事件和 DOM 事件。
+          let selecting = false
+          const choose = () => {
+            if (!active || selecting) return
+            selecting = true
+            queueMicrotask(() => { selecting = false })
+            view.select?.(name)
+          }
+          const click = (event: MouseEvent) => {
+            event.stopPropagation()
+            choose()
+          }
+          button.addEventListener('click', click)
+          marker.on?.('click', choose)
+          detach.push(() => {
+            button.removeEventListener('click', click)
+            try { marker.off?.('click', choose) } catch { /* 销毁后旧回调也受 active 限制 */ }
+          })
+        })
+      } else if (focus) mark(focus.point, badge(focus.name, '#b45223'))
+      if (reframe) map.setZoomAndCenter(focus ? 16 : radius === 500 ? 15 : 14, focus?.point ?? center, true)
     }
     return clear
   } catch {

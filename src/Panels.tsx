@@ -1,4 +1,5 @@
 import {
+  ArrowLeftRight,
   ArrowUpRight,
   ChevronDown,
   Clock,
@@ -7,6 +8,7 @@ import {
   Footprints,
   MapPin,
   MessageCircle,
+  MessagesSquare,
   Navigation,
   NotebookPen,
   ShieldCheck,
@@ -14,29 +16,41 @@ import {
   Trash2,
   Users,
 } from 'lucide-react'
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { CopyText, Modal } from './Dialogs'
 import { walkLink } from './spatial'
-import { buildStrategy } from './strategy'
-import { buildReport, researchMetrics, summarize, summaryLines, visitMetrics } from './visits'
-import type { Place, Product, Strategy, Visit } from './types'
+import { buildStrategy, explainPlace } from './strategy'
+import { buildReport, nextLabel, otherVisits, researchMetrics, reviewForVisit, summarize, summaryLines, visitLabel, visitMetrics } from './visits'
+import { summarizeWeek, buildWeeklyReport } from './weekly'
+import { Weekly } from './WeeklyPanel'
+import type { MeetingGoal, MeetingGuide, Place, Product, Strategy, Visit } from './types'
 
 type PlanProps = {
   place: Place
+  suggested?: Place
   card: Strategy
+  product?: Product
+  guide?: MeetingGuide
+  setGoal: (goal: MeetingGoal) => void
+  changeProduct: () => void
   index: number
   setIndex: (i: number) => void
   insight: string
   ai: string
   count: number
-  open: (s: 'record' | 'qianyu' | 'practice') => void
+  open: (s: 'record' | 'qianyu' | 'practice' | 'simulate' | 'match') => void
   disabled: boolean
   research: boolean
   lastVisit?: Visit
 }
 export function Plan({
   place,
+  suggested,
   card,
+  product,
+  guide,
+  setGoal,
+  changeProduct,
   index,
   setIndex,
   insight,
@@ -49,6 +63,8 @@ export function Plan({
 }: PlanProps) {
   const focus = card.micro[index]
   const mapped = place.source === 'amap'
+  const explanation = explainPlace(place, product)
+  const firstChoice = suggested?.id === place.id && explanation.direct
   return (
     <>
       <div className="scroll">
@@ -63,13 +79,15 @@ export function Plan({
               {mapped ? '高德周边检索 · ' + place.queriedAt : '模拟场所'} · {place.radius} m · {ai}
             </p>
           </div>
-          <div className="rating" aria-label={'试访优先级 ' + card.score + ' 分'}>
-            <b>
-              {card.score}
-              <sup>{card.tier}</sup>
-            </b>
-            <small>试访优先级</small>
-          </div>
+          {product && (
+            <div className="rating" aria-label={'试访优先级 ' + card.score + ' 分'}>
+              <b>
+                {card.score}
+                <sup>{card.tier}</sup>
+              </b>
+              <small>试访优先级</small>
+            </div>
+          )}
         </div>
         {place.warning && <p className="warning">{place.warning}</p>}
         <details className="evidence">
@@ -83,49 +101,94 @@ export function Plan({
               ))}
             </span>
             <span>
-              依据 <ChevronDown />
+              地图分析 <ChevronDown />
             </span>
           </summary>
-          <p>{card.evidence}。分数用于安排试访顺序，场所样本无法证明人群比例或转化率。</p>
+          <p>{card.evidence}{product && '。分数用于安排试访顺序，场所样本无法证明人群比例或转化率。'}</p>
           {place.address && <p>中心地址 · {place.address}</p>}
+          {!!place.areas?.length && <p>高德返回的所在区域 · {place.areas.join('、')}</p>}
           <small>{place.rawPois.map((p) => p.name).join('、')}</small>
         </details>
         {lastVisit && (
           <p className="note">
             上次在{lastVisit.spotName} · {lastVisit.feedback}。
-            {lastVisit.next || summarize([lastVisit]).regions[0].suggestion}
+            {lastVisit.feedback === '明确拒绝' || lastVisit.feedback === '当下没空'
+              ? reviewForVisit(lastVisit).action
+              : lastVisit.purpose === 'conversation' ? lastVisit.note : lastVisit.next || reviewForVisit(lastVisit).action}
           </p>
         )}
         {insight && <p className="note">我的千舆笔记 · {insight}</p>}
         <div className="hypothesis">
-          <h3>
-            <Users /> 先找谁聊
-          </h3>
+          <div className="row">
+            <h3>
+              <Users /> {firstChoice ? '为什么推荐这里' : '这里适合聊什么'}
+            </h3>
+            <button className="link match-action" disabled={disabled} onClick={() => open('match')}>
+              <ArrowLeftRight /> 这里适合推什么
+            </button>
+          </div>
+          <p className="why-place">{explanation.reason}</p>
           <p>{card.people}</p>
-          <small>
-            <Clock />
-            建议试访　{card.peak}
-          </small>
+          <div className="meet-here">
+            {focus && <div>
+              <MapPin />
+              <b>{focus.name}</b>
+              <button className="link" onClick={() => {
+                const selected = document.querySelector<HTMLButtonElement>('.candidate.picked > button')
+                selected?.focus({ preventScroll: true })
+                selected?.scrollIntoView({ block: 'center' })
+              }}>查看候选 <ChevronDown /></button>
+            </div>}
+            <div><Clock /><span>建议时间 · {card.peak}</span></div>
+            <div className="risk"><ShieldCheck /><span>{card.risk}</span></div>
+          </div>
         </div>
-        {!!focus && (
-          <>
-            <div className="opener">
-              <div className="row">
-                <h3>
-                  <MessageCircle /> 这样开场
-                </h3>
-                <CopyText value={card.opening} />
-              </div>
+        <section className="opener" tabIndex={-1} aria-label="怎么开口">
+          <div className="row">
+            <h3><MessageCircle /> 怎么开口</h3>
+            <button className="link" disabled={disabled} onClick={changeProduct}>
+              {product ? '改为不带产品' : '选择产品'}
+            </button>
+          </div>
+          <div className="seg goals" role="group" aria-label="见面目的">
+            {(['了解行业', '验证产品', '探讨合作'] as const).map((item) => (
+              <button
+                key={item}
+                className={guide?.goal === item ? 'chosen' : ''}
+                aria-pressed={guide?.goal === item}
+                disabled={disabled}
+                onClick={() => setGoal(item)}
+              >
+                {item}
+              </button>
+            ))}
+          </div>
+          {guide ? (
+            <>
+              <small>一句开场</small>
+              <p>“{guide.opening}”</p>
+              <div className="demo"><b>一个追问</b>{guide.followUp}</div>
+              <div className="recap"><b>复盘提示</b>{guide.recap}</div>
+              <small>让对方选时间，不想继续就聊到这里。</small>
+            </>
+          ) : focus ? (
+            <>
               <p>“{card.opening}”</p>
               <div className="demo">
-                <b>{research ? '追问与验证' : '30 秒体验'}</b> {card.demo}
+                <b>{research ? '追问与验证' : '听一次经历'}</b> {card.followUp}
               </div>
+              <small>先听回答。对方愿意再试时，从提词卡打开 30 秒体验。</small>
+            </>
+          ) : <small>先核实会面地点，再选一个见面目的。</small>}
+          {(guide || focus) && (
+            <div className="row prompt-actions">
               <button className="link" disabled={disabled} onClick={() => open('practice')}>
                 打开见面提词卡 <ArrowUpRight />
               </button>
+              <CopyText value={guide?.opening ?? card.opening} />
             </div>
-          </>
-        )}
+          )}
+        </section>
         {card.micro.length > 0 && (
           <>
             {!focus && <p className="note">当前定位在打卡中心，可另选候选地点。</p>}
@@ -143,15 +206,21 @@ export function Plan({
                   <button onClick={() => setIndex(i)} aria-pressed={index === i}>
                     <span>{i + 1}</span>
                     <strong>{item.name}</strong>
-                    {item.distance != null && <small>{Math.round(item.distance)} m</small>}
+                    {item.distance != null && <small>{item.estimated ? '直线约 ' : ''}{Math.round(item.distance)} m</small>}
                     <ChevronDown />
                   </button>
                   {index === i && (
                     <div>
+                      {mapped && item.address && <small>{item.address}</small>}
                       <p>
-                        {item.reason} {item.action}
+                        {guide ? '确认场地许可后，约一个双方都方便的时间。' : item.reason + ' ' + item.action}
                       </p>
                       {mapped && item.lng != null && item.lat != null && (
+                        <div className="spot-links">
+                        <button className="link" onClick={() => {
+                          setIndex(i)
+                          document.querySelector('.map')?.scrollIntoView({ block: 'center' })
+                        }}><MapPin /> 在地图看</button>
                         <a
                           className="link"
                           rel="noreferrer"
@@ -161,6 +230,7 @@ export function Plan({
                           <Navigation />
                           从选点中心步行前往
                         </a>
+                        </div>
                       )}
                     </div>
                   )}
@@ -169,19 +239,23 @@ export function Plan({
             </div>
           </>
         )}
-        <p className="risk">
-          <ShieldCheck />
-          {card.risk}
-        </p>
+        {product && <button className="link" onClick={() => open('qianyu')} disabled={disabled}>
+          <Sparkles /> 千舆验证
+        </button>}
       </div>
-      <div className="panel-foot">
-        <button className="secondary" onClick={() => open('qianyu')} disabled={disabled}>
-          <Sparkles />
-          千舆验证
+      <div className="panel-foot field-actions">
+        <button className="secondary opener-jump" onClick={() => {
+          const opener = document.querySelector<HTMLElement>('.opener')
+          opener?.focus({ preventScroll: true })
+          opener?.scrollIntoView({ block: 'start' })
+        }} disabled={disabled}><MessageCircle /> 怎么开口</button>
+        <button className="secondary" onClick={() => open('simulate')} disabled={disabled || (!guide && !focus)}>
+          <MessagesSquare /> 对话预演
         </button>
         <button className="primary" onClick={() => open('record')} disabled={disabled}>
           <NotebookPen />
-          记录这次见面{count > 0 ? ' · ' + count + ' 次已记' : ''}
+          {guide ? '记下见闻' : '记录这次见面'}
+          {count > 0 && <span className="record-total" aria-label={count + ' 次已记'}>{count > 99 ? '99+' : count}</span>}
         </button>
       </div>
     </>
@@ -198,7 +272,7 @@ export function Compare({
 }: {
   place: Place
   choices: Place[]
-  product: Product
+  product?: Product
   choose: (p: Place) => void
   close: () => void
   verify: (p: Place) => void
@@ -210,10 +284,10 @@ export function Compare({
     <Modal
       title="区域对比"
       subtitle={
-        product.name +
+        (product?.name ?? '不带产品') +
         ' · ' +
         (place.source === 'demo' ? '本市演示样本' : '最近查询的高德选点') +
-        '，按试访优先级排序。'
+        (product ? '，按试访优先级排序。' : '，选择方便会面的地方。')
       }
       close={close}
     >
@@ -226,14 +300,14 @@ export function Compare({
                 {p.name}
                 {place.id === p.id ? ' · 当前' : ''}
               </h3>
-              <b>{card.score} 分</b>
+              {product && <b>{card.score} 分</b>}
             </div>
             <small>
               {p.radius} m　{card.evidence}
             </small>
             <p>{card.people}</p>
           </button>
-          {p.id !== place.id && (
+          {product && p.id !== place.id && (
             <button className="link" onClick={() => verify(p)}>
               <Sparkles />
               与当前选点一起验证
@@ -241,7 +315,7 @@ export function Compare({
           )}
         </div>
       ))}
-      <small>点选区域查看方案。不同半径的样本量不宜直接比较，建议用千舆按统一范围复核。</small>
+      <small>点选区域查看方案。不同半径的样本量不宜直接比较。</small>
     </Modal>
   )
 }
@@ -255,8 +329,12 @@ function download(text: string, date: string) {
 }
 
 type DailyProps = {
-  product: Product
+  product?: Product
+  products: Product[]
+  viewGroup: (product: Product | undefined, source: Visit['source']) => void
   visits: Visit[]
+  allVisits: Visit[]
+  switchProduct: () => void
   source: Place['source']
   changeSource: (source: Place['source']) => void
   date: string
@@ -264,12 +342,36 @@ type DailyProps = {
   changeDate: (date: string) => void
   remove: (id: string) => void
   locate: (v: Visit) => void
-  onPreview: () => void
+  cancelPending: () => void
   back: () => void
 }
+function Debrief({ visit, locate }: { visit: Visit; locate: (visit: Visit) => void }) {
+  const review = reviewForVisit(visit)
+  const follow = visit.feedback !== '明确拒绝' && visit.feedback !== '当下没空'
+  return (
+    <section className="visit-review" aria-label="最近一次复盘">
+      <div className="row">
+        <h3>最近一次复盘</h3>
+        <button className="link" onClick={() => locate(visit)}><MapPin />回到这一站</button>
+      </div>
+      <small>{visit.time.slice(0, 5)} · {visit.spotName} <span>· {visitLabel(visit)}</span> <span>· {visit.feedback}</span></small>
+      {visit.note && <p className="field-fact"><b>现场记录</b> {visit.note}</p>}
+      {follow && visit.next && <p className="field-next"><b>我的下一步</b> {visit.next}</p>}
+      <div className="local-review">
+        <p><b>本地推断</b> {review.finding}</p>
+        <p><b>建议</b> {review.action}</p>
+      </div>
+    </section>
+  )
+}
+
 export function Daily({
   product,
+  products,
+  viewGroup,
   visits,
+  allVisits,
+  switchProduct,
   source,
   changeSource,
   date,
@@ -277,20 +379,30 @@ export function Daily({
   changeDate,
   remove,
   locate,
-  onPreview,
+  cancelPending,
   back,
 }: DailyProps) {
   const [preview, set] = useState(false)
-  const metrics = summarize(visits)
-  const report = preview ? buildReport(visits) : ''
+  const [weekly, setWeekly] = useState(false)
+  const productId = product?.id ?? ''
+  const productName = product?.name ?? '不带产品'
+  const week = useMemo(
+    () => weekly ? summarizeWeek(allVisits, date, productId, source) : null,
+    [weekly, allVisits, date, productId, source],
+  )
+  const metrics = week ?? summarize(visits)
+  const count = week ? week.visits.length : visits.length
+  const others = week ? [] : otherVisits(allVisits, date, productId, source, products)
+  const report = preview ? week ? buildWeeklyReport(week) : buildReport(visits) : ''
+  const title = week ? '走访周报' : '区域日报'
   return (
     <>
       <div className="scroll">
         <div className="row daily-head">
-          <h1>{date === today ? '今日足迹' : '走访记录'}</h1>
+          <h1>{week ? '七天复盘' : date === today ? '今日足迹' : '走访记录'}</h1>
           <input
             type="date"
-            aria-label="选择日期"
+            aria-label={week ? '周报截止日期' : '选择日期'}
             max={today}
             value={date}
             onChange={(e) => {
@@ -299,7 +411,9 @@ export function Daily({
           />
         </div>
         <div className="row filters">
-          <b>{product.name}</b>
+          <button className="filter-product" aria-label={'筛选产品 · ' + productName} onClick={switchProduct}>
+            <b>{productName}</b> <ChevronDown />
+          </button>
           <select
             value={source}
             aria-label="记录来源"
@@ -309,11 +423,42 @@ export function Daily({
             <option value="amap">高德选点记录</option>
           </select>
         </div>
-        {!visits.length ? (
+        <div className="seg period">
+          {[false, true].map((value) => (
+            <button
+              key={String(value)}
+              aria-pressed={weekly === value}
+              className={weekly === value ? 'chosen' : ''}
+              onClick={() => {
+                cancelPending()
+                setWeekly(value)
+              }}
+            >
+              {value ? '近 7 天' : '当日'}
+            </button>
+          ))}
+        </div>
+        {!!others.length && (
+          <details key={date + source + '/' + productId} className="other-visits">
+            <summary>同日还有 {others.reduce((sum, group) => sum + group.count, 0)} 条记录 <ChevronDown /></summary>
+            {others.map(group => (
+              <button key={group.source + '/' + group.product?.id} onClick={() => viewGroup(group.product, group.source)}>
+                <span>{group.product?.name ?? '不带产品'} · {group.source === 'demo' ? '演示记录' : '高德选点记录'}</span>
+                <b>{group.count} 条 <ArrowUpRight /></b>
+              </button>
+            ))}
+          </details>
+        )}
+        {week && (
+          <p className="week-range">
+            {week.startDate} 至 {week.endDate} · 走访 {week.activeDays} 天
+          </p>
+        )}
+        {!count ? (
           <div className="empty">
             <Footprints size={36} />
-            <h3>这一天还没有走访记录</h3>
-            <p>选好要去的地点，把见到的人数和一句反馈记下来。</p>
+            <h3>{others.length ? '当前筛选下没有记录' : week ? '近 7 天暂无走访记录' : '这一天还没有走访记录'}</h3>
+            <p>{others.length ? '展开上方同日记录，切换产品或地图来源。' : '选一个会面点，把听到的一条新发现记下来。'}</p>
             <button className="secondary" onClick={back}>
               回到地图
             </button>
@@ -321,8 +466,8 @@ export function Daily({
         ) : (
           <>
             <p className="sub">
-              {metrics.regions.length} 个区域 · {visits.length} 次手动打卡
-              {metrics.pitchVisits > 0 && ' · 线索率 = 推广线索数 ÷ 推广触达人数'}
+              {metrics.regions.length} 个区域 · {count} 次手动打卡
+              {metrics.pitchVisits > 0 && ' · 线索率 = 推广线索总数 ÷ 推广触达总人数'}
             </p>
             {metrics.pitchVisits > 0 && (
               <div className="stats">
@@ -341,7 +486,11 @@ export function Daily({
               </div>
             )}
             {metrics.research.visits > 0 && <p className="note">{researchMetrics(metrics.research)}</p>}
-            {metrics.regions.map((r) => (
+            {metrics.conversations > 0 && <small>现场见闻 {metrics.conversations} 条 · 单独记录</small>}
+            {!week && visits.length > 0 && <Debrief visit={visits[visits.length - 1]} locate={locate} />}
+            {week ? (
+              <Weekly key={JSON.stringify([productId, source, date])} week={week} locate={locate} cancelPending={cancelPending} />
+            ) : metrics.regions.map((r) => (
               <section className="region" key={r.name}>
                 <div className="row">
                   <h3>{r.name}</h3>
@@ -371,20 +520,22 @@ export function Daily({
                       </button>
                     </div>
                     <small>{visitMetrics(v)}</small>
+                    {v.purpose === 'conversation' && v.question && <small>当时的追问 · {v.question}</small>}
                     <p>
                       {v.feedback}
                       {v.note && ' · ' + v.note}
                     </p>
-                    {v.next && <p>下一步 · {v.next}</p>}
+                    {v.next && <p>{nextLabel(v)} · {v.next}</p>}
                   </article>
                 ))}
-                <div className="note">明日建议 · {r.suggestion}</div>
+                {(r.visits.length > 1 || r.visits[0] !== visits[visits.length - 1]) &&
+                  <div className="note">明日建议 · {r.suggestion}</div>}
               </section>
             ))}
           </>
         )}
       </div>
-      {!!visits.length && (
+      {!!count && (
         <div className="panel-foot">
           <button className="secondary" onClick={back}>
             <MapPin />
@@ -393,22 +544,22 @@ export function Daily({
           <button
             className="primary"
             onClick={() => {
-              onPreview()
+              cancelPending()
               set(true)
             }}
           >
             <FileText />
-            生成区域日报
+            生成{title}
           </button>
         </div>
       )}
       {preview && (
-        <Modal title="区域日报" subtitle="分享前请核对现场反馈，隐去个人信息。" close={() => set(false)}>
+        <Modal title={title} subtitle="分享前请核对现场反馈，隐去个人及公司身份信息。" close={() => set(false)}>
           <div className="actions">
             <CopyText value={report} label="复制 Markdown" />
-            <button className="primary" onClick={() => download(report, date)}>
+            <button className="primary" onClick={() => download(report, week ? 'week-' + date : date)}>
               <Download />
-              下载日报
+              {week ? '下载周报' : '下载日报'}
             </button>
           </div>
           <pre>{report}</pre>
