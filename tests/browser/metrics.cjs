@@ -12,7 +12,7 @@ assert.equal(new URL(url).hostname, '127.0.0.1')
     for (const [width,height] of [[1366,768],[320,568]]) {
       const mobile=width<600
       const p=await browser.newPage({ viewport:{width,height}, isMobile:mobile, hasTouch:mobile, locale:'zh-CN',
-        timeZoneId:'Asia/Shanghai', permissions:['clipboard-read','clipboard-write'] })
+        timezoneId:'Asia/Shanghai', permissions:['clipboard-read','clipboard-write'] })
       p.setDefaultTimeout(10000)
       const errors=[]
       p.on('pageerror',e=>errors.push(e.name))

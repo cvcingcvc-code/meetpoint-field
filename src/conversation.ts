@@ -11,7 +11,9 @@ export function dialogueScript(card: Strategy, product?: Product, guide?: Meetin
     ? opening.slice(0, -card.question.length) : opening
   const recent = !guide && /最近一/.test(card.question) ? card.question : question
   const topic = guide?.check?.approach === 'entry' ? 'entry' : goal === '验证产品' && product ? product.id : goal
-  const scenario = Object.prototype.hasOwnProperty.call(examples, topic) ? examples[topic]
+  const custom = product?.id.startsWith('custom-') && topic !== 'entry' ? product : undefined
+  const scenario = custom ? business(custom).scene
+    : Object.prototype.hasOwnProperty.call(examples, topic) ? examples[topic]
     : product ? business(product).scene : examples['验证产品']
   return { goal, trial, opening, question, scenario, initial, recent }
 }

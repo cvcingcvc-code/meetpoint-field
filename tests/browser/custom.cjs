@@ -44,6 +44,13 @@ const profiles = [
           assert.match(await p.locator('.opener > p').innerText(),match)
           assert.match(await p.locator('.opener .demo').innerText(),match)
           assert.doesNotMatch(await p.locator('.opener').innerText(),/账面库存与货架数量经常对不上|不确定新人/)
+          if (goal !== '验证产品') {
+            await tap('对话预演')
+            await tap(/可以，您想了解/,modal)
+            assert.match(await modal.innerText(),index?/导师/:/货架/)
+            assert.equal(await modal.locator('.trial-box').count(),0)
+            await tap('关闭',modal)
+          }
         }
         await tap('对话预演')
         await tap(/可以，您想了解/,modal)

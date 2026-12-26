@@ -1,4 +1,7 @@
 .validation-review small { margin-top: 3px; }
+@media (max-width: 360px) {
+  .validation-review small { text-wrap: balance; }
+}
 .validation-review button.link { min-height: 38px; font-size: 14px; padding-inline: 0; }
 .check-origin, .check-form, .plan-question, .assumption {
   line-height: 1.6;

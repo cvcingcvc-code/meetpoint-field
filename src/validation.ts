@@ -50,7 +50,7 @@ function nextStep(visit: Visit): Proposal {
         approach: 'entry',
       },
       unknown: '哪些信息要重复录入，哪一步可以只填一次？',
-      experiment: '用虚构回访把周五改到周四，请对方指出仍需手动更新的地方。',
+      experiment: '用虚构回访把周五改到周四，问其他地方是否也要更新。',
     }
   }
   const general = (person: string, question: string, unknown: string, experiment: string): Proposal => ({
@@ -119,15 +119,24 @@ export function evidenceCount(result: NonNullable<ReturnType<typeof validationFo
   return `有效手记 ${result.valid} 条 · 支持 ${result.support.length} · 反例 ${result.against.length}`
 }
 
+// 用户可把下一问改成另一件事。只保留原建议已有且与新问题有关的录入练习，
+// 不根据用户的改写推测立场，也不自动把其他问题转成录入练习。
+export function reviewedQuestion(check: NextCheck): NextCheck {
+  const relevant = /录入|登记|填写|填表|重填|重录|输入|工具|表格|系统|日历|同步|改.{0,5}日期|客户信息/
+  return check.approach === 'entry' && !relevant.test(check.question)
+    ? { ...check, approach: 'general' } : check
+}
+
 // 新问题只替换提词内容，不会携带上一次的同意或开启体验。
 export function applyQuestion(guide: MeetingGuide, check: NextCheck): MeetingGuide {
   if (guide.goal !== '验证产品') return guide
-  const entry = check.approach === 'entry'
+  const reviewed = reviewedQuestion(check)
+  const entry = reviewed.approach === 'entry'
   return {
-    ...guide, check,
+    ...guide, check: reviewed,
     opening: entry ? '想请教一下客户信息是怎么登记的，您现在方便聊两句吗？' : guide.opening,
     followUp: check.question,
     recap: entry ? '记下用了哪些工具，哪些信息只填一次，哪些需要重填。' : '按实际经历核对新假设，支持和反例都值得记录。',
-    example: guide.example && entry ? guide.example + ' 请指出还有哪一步需要重复录入。' : guide.example,
+    example: guide.example && entry ? guide.example + ' 问问是否要重复录入，还是只改一次就好。' : guide.example,
   }
 }

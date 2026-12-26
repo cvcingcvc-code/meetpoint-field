@@ -19,7 +19,7 @@ assert.equal(new URL(url).hostname,'127.0.0.1')
     try {
       const sizes=mode==='3d'?[[320,568]]:[[320,568],[1366,768]]
       for(const [width,height] of sizes){
-        const p=await browser.newPage({viewport:{width,height},locale:'zh-CN',isMobile:width<600,hasTouch:width<600,timeZoneId:'Asia/Shanghai'})
+        const p=await browser.newPage({viewport:{width,height},locale:'zh-CN',isMobile:width<600,hasTouch:width<600,timezoneId:'Asia/Shanghai'})
         p.setDefaultTimeout(15000)
         const errors=[]
         p.on('pageerror',e=>errors.push(e.name))

@@ -164,3 +164,20 @@ test('反例明确否认重复录入或只提及一般登记时，不把重复�
     assert.doesNotMatch(result.check.hypothesis,/重复录入/)
   }
 })
+
+test('改成不同的追问后，一起更新提词、复盘和预演情境，不让旧的录入假设冒充新问题',()=>{
+  const base=meetingGuide(place,'验证产品',flow)
+  const {check}=validationFor(item,[item])
+  for (const question of ['最近一次开会，谁来分配跟进责任？','上一次接手回访前，您和同事怎样商定分工？']) {
+    const revised=applyQuestion(base,{...check,question})
+    assert.equal(revised.followUp,question)
+    assert.equal(revised.check.approach,'general')
+    assert.doesNotMatch(revised.opening+revised.recap+revised.example,/重复录入|重填|怎么登记/)
+    assert.doesNotMatch(dialogueScript(buildStrategy(place,flow),flow,revised).scenario.issue,/日历里填/)
+  }
+  const relevant=applyQuestion(base,{...check,question:'上一次变更回访时间时，您在哪些工具中改过日期？'})
+  assert.equal(relevant.check.approach,'entry')
+  assert.match(relevant.opening,/录入|登记/)
+  assert.doesNotMatch(relevant.example,/还有哪一步需要重复/)
+  assert.equal(check.approach,'entry')
+})

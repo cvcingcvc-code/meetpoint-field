@@ -545,6 +545,7 @@ export function Rehearsal({
 }) {
   const [trial, set] = useState<'waiting' | 'active' | 'done'>('waiting')
   const afterTrial = useRef<HTMLDivElement>(null)
+  const invite = useRef<HTMLDivElement>(null)
   useEffect(() => {
     if (trial !== 'done') return
     afterTrial.current?.focus({ preventScroll: true })
@@ -569,7 +570,10 @@ export function Rehearsal({
         </div>
       )}>
       {trial !== 'active' && <div className="row rehearsal-top">
-        <small>现在不方便，可以改天再聊。</small>
+        {example && product ? <button className="link" onClick={() => {
+          invite.current?.focus({ preventScroll: true })
+          invite.current?.scrollIntoView({ block: 'center' })
+        }}>怎么邀请体验 ↓</button> : <small>现在不方便，可以改天再聊。</small>}
         <button className="link" onClick={simulate}>先预演</button>
       </div>}
       {trial !== 'active' && prompts.map(([label, body]) => (
@@ -579,7 +583,7 @@ export function Rehearsal({
         </div>
       ))}
       {example && product && (
-        <div className="trial-reveal">
+        <div className="trial-reveal" tabIndex={-1} ref={invite}>
           {trial === 'active' ? (
             <Trial product={product} example={example} stop={() => set('done')} />
           ) : (

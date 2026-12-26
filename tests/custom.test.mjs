@@ -107,3 +107,21 @@ test('用途中夹带的地址和体验动作中拆分的号码不得进入来�
   assert.doesNotMatch(demo,/致电|１３８/)
   assert.equal(trialTask(profile,demo),undefined)
 })
+
+test('自建档案了解行业、探讨合作时沿用业务情境演练，仍然不主动提供体验',()=>{
+  for (const goal of ['了解行业','探讨合作']) {
+    const examples=cases.map(({product})=>{
+      const card=buildStrategy(hub,product)
+      const guide=meetingGuide(hub,goal,product,card)
+      const script=dialogueScript(card,product,guide)
+      assert.equal(script.trial,undefined)
+      const branch=playDialogue(script,['recent','issue','probe','detail'])
+      assert.ok(!branch.options.some(item=>item.to==='offer'))
+      assert.equal(branch.options.some(item=>item.to==='cooperate'),goal==='探讨合作')
+      return script.scenario
+    })
+    assert.match(examples[0].issue,/盘点|货架/)
+    assert.match(examples[1].issue,/带教|新人|培训/)
+    assert.equal(new Set(examples.map(row=>row.issue)).size,cases.length)
+  }
+})

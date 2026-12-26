@@ -1,7 +1,8 @@
 import { useId, useState } from 'react'
 import { ArrowRight } from 'lucide-react'
 import { Modal } from './Dialogs'
-import { evidenceCount, validCheck, validationFor } from './validation'
+import { evidenceCount, reviewedQuestion, validCheck, validationFor } from './validation'
+import { mayIdentify } from './privacy'
 import type { NextCheck, Visit } from './types'
 import './validation.css'
 
@@ -33,6 +34,7 @@ export function CheckDialog({ visit, result, weekly, applyAt, savedCheck, close,
   const formId = useId()
   const [draft, set] = useState(result.check)
   const { support, against, finding, unknown, experiment } = result
+  const { approach } = reviewedQuestion(draft)
   const subtitle = [visit.source === 'demo' ? '演示记录' : '高德选点', visit.productName, visit.areaName, visit.date].join(' · ')
   return (
     <Modal title="核对下一问" subtitle={subtitle} close={close} footer={(
@@ -63,7 +65,7 @@ export function CheckDialog({ visit, result, weekly, applyAt, savedCheck, close,
         if (!validCheck(draft)) return
         carry({
           person: draft.person.trim(), hypothesis: draft.hypothesis.trim(), question: draft.question.trim(),
-          approach: draft.approach,
+          approach,
         })
         close()
       }}>
@@ -79,7 +81,11 @@ export function CheckDialog({ visit, result, weekly, applyAt, savedCheck, close,
           <textarea required maxLength={160} rows={2} value={draft.hypothesis}
             onChange={e => set({ ...draft, hypothesis: e.target.value })} />
         </label>
-        <p><b>重新征得同意后</b>　{experiment}</p>
+        {[draft.person, draft.hypothesis, draft.question].some(mayIdentify) && (
+          <small role="status" className="problem">问题会显示在提词卡上，请先隐去联系方式或具体地址。</small>
+        )}
+        <p><b>重新征得同意后</b>　{approach === draft.approach ? experiment
+          : '已改用客户跟进情境。用虚构回访改一次日期，问这一步通常怎么交接。'}</p>
         <small>仅保存问题、角色和假设。保留目标和站点，不安排联系。</small>
       </form>
     </Modal>
