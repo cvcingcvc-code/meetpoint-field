@@ -2,8 +2,8 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { ArrowUpRight, Check, Copy, FileText, MapPin, Plus, X } from 'lucide-react'
 import { emptyApi, products } from './data'
 import { promptsFor } from './qianyu'
-import { validateCounts } from './visits'
-import type { ApiConfig, Place, Product, Strategy, Visit } from './types'
+import { validateCounts, validateResearchCounts } from './visits'
+import type { ApiConfig, Place, Product, Strategy, Visit, VisitResult } from './types'
 
 type Close = { close: () => void }
 export function Modal({
@@ -205,7 +205,10 @@ export function ApiDialog({ api, save, close }: Close & { api: ApiConfig; save: 
         <h3>高德地图 · JS API 2.0</h3>
         {field('amapKey', 'Web 端 Key', '留空使用城市示意图', true)}
         {field('securityJsCode', '安全密钥 securityJsCode', '与 Web 端 Key 配对', true)}
-        <small>真实地图会向高德发送搜索词与点选坐标。新 Key 请同时填安全密钥，设置域名白名单。</small>
+        <small>
+          两项留空或只填一项时使用演示地图。连接高德需同时填写两项，并从白名单内的 HTTP(S)
+          地址打开。高德会收到搜索词和选点坐标。
+        </small>
         <h3>可选 · 兼容 Chat Completions 的模型</h3>
         {field('baseURL', '接口地址', 'https://服务域名/v1')}
         <div className="columns">
@@ -228,33 +231,41 @@ export function ApiDialog({ api, save, close }: Close & { api: ApiConfig; save: 
   )
 }
 
-export type Entry = Pick<Visit, 'reach' | 'trials' | 'leads' | 'feedback' | 'note' | 'next'>
+export type Entry = Pick<Visit, 'reach' | 'feedback' | 'note' | 'next'> & VisitResult
 export function Checkin({
   place,
   point,
+  purpose,
   save,
   close,
-}: Close & { place: Place; point: string; save: (entry: Entry) => void }) {
+}: Close & { place: Place; point: string; purpose: Entry['purpose']; save: (entry: Entry) => void }) {
   const [counts, setCounts] = useState(['', '0', '0'])
   const [feedback, setFeedback] = useState('暂无反馈')
   const [note, setNote] = useState('')
   const [next, setNext] = useState('')
-  const [reach, trials, leads] = counts.map((n) => (n.trim() === '' ? NaN : Number(n)))
-  const problem = validateCounts(reach, trials, leads)
+  const research = purpose === 'research'
+  const fields = research ? ['触达人数', '需求证据条数'] : ['触达人数', '体验人数', '有效线索']
+  const [reach, trialsOrEvidence, leads] = counts.map((n) => (n.trim() === '' ? NaN : Number(n)))
+  const result: VisitResult = research
+    ? { purpose, evidenceCount: trialsOrEvidence }
+    : { purpose, trials: trialsOrEvidence, leads }
+  const problem = research
+    ? validateResearchCounts(reach, trialsOrEvidence)
+    : validateCounts(reach, trialsOrEvidence, leads)
   return (
     <Modal
-      title="记录这次见面"
+      title={research ? '记录市场调研' : '记录推广体验'}
       subtitle={(place.source === 'demo' ? '演示记录 · ' : '') + place.name + ' / ' + point}
       close={close}
     >
       <form
         onSubmit={(e) => {
           e.preventDefault()
-          if (!problem) save({ reach, trials, leads, feedback, note: note.trim(), next: next.trim() })
+          if (!problem) save({ reach, ...result, feedback, note: note.trim(), next: next.trim() })
         }}
       >
         <div className="columns">
-          {['触达人数', '体验人数', '有效线索'].map((label, i) => (
+          {fields.map((label, i) => (
             <label key={label}>
               {label}
               <input
@@ -274,21 +285,29 @@ export function Checkin({
           <small role="alert" className="problem">
             {problem}
           </small>
+        ) : research ? (
+          <small>同意交流才计为触达。具体经历、现场观察或反例按条记录，一人可提供多条证据。</small>
         ) : (
           <small>有效线索指明确同意后续联系的人。只观察未交谈，可记 0 人。</small>
         )}
         <label>
           现场反馈
           <select value={feedback} onChange={(e) => setFeedback(e.target.value)}>
-            {['暂无反馈', '愿意再聊', '希望试用', '场景不符', '当下没空', '场地受限', '明确拒绝'].map(
-              (tag) => (
-                <option key={tag}>{tag}</option>
-              ),
-            )}
+            {[
+              '暂无反馈',
+              '愿意再聊',
+              research ? '现有做法够用' : '希望试用',
+              '场景不符',
+              '当下没空',
+              '场地受限',
+              '明确拒绝',
+            ].map((tag) => (
+              <option key={tag}>{tag}</option>
+            ))}
           </select>
         </label>
         <label>
-          一句现场原声
+          {research ? '需求证据或现场原声' : '一句现场原声'}
           <textarea
             rows={2}
             maxLength={320}
@@ -303,7 +322,7 @@ export function Checkin({
             maxLength={140}
             value={next}
             onChange={(e) => setNext(e.target.value)}
-            placeholder="例如，周四带上脱敏的门店交接样例"
+            placeholder={research ? '例如，再访谈一位使用不同方法的人' : '例如，周四带上脱敏的门店交接样例'}
           />
         </label>
         <button disabled={!!problem} className="primary full">

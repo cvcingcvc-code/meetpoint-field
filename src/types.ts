@@ -50,7 +50,13 @@ export type Strategy = {
   next: string
 }
 
-export type Visit = Point & {
+export type VisitResult =
+  | { purpose: 'pitch'; trials: number; leads: number }
+  | { purpose: 'research'; evidenceCount: number }
+
+type LegacyResult = { purpose?: undefined; trials: number; leads: number }
+
+export type Visit = Point & (VisitResult | LegacyResult) & {
   id: string
   date: string
   time: string
@@ -60,13 +66,12 @@ export type Visit = Point & {
   placeId: string
   areaName: string
   spotName: string
+  spotKind?: 'center' | 'candidate'
   city: string
   district: string
   x: number
   y: number
   reach: number
-  trials: number
-  leads: number
   feedback: string
   note: string
   opening: string

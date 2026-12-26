@@ -1,11 +1,22 @@
 import { useEffect, useMemo, useState } from 'react'
 import { ChevronDown, Footprints, Map as MapIcon, Settings2, X, Zap } from 'lucide-react'
 import { CityMap } from './CityMap'
+import { mapAvailability } from './amapSession'
+import { DailyPlanner } from './DailyPlanner'
 import { ApiDialog, Checkin, ProductDialog, Qianyu, Rehearsal, type Entry } from './Dialogs'
+import {
+  candidateIndex,
+  captureRecording,
+  planDestination,
+  restoreSelection,
+  visitDestination,
+  type Destination,
+} from './location'
 import { Plan, Compare, Daily } from './Panels'
+import { makeStop, planKey, readPlan, type PlanStop } from './planning'
 import { products, places, emptyApi } from './data'
 import { buildStrategy, requestStrategy, interview } from './strategy'
-import { filterVisits, localDate } from './visits'
+import { filterVisits, localDate, visitResult } from './visits'
 import { useAmap } from './useAmap'
 import type { ApiConfig, Place, Product, Strategy, Visit } from './types'
 
@@ -39,22 +50,27 @@ function App() {
   const [visits, save, badVisits] = useLocal<Visit[]>('field.visits', [])
   const [notes, setNotes, badNotes] = useLocal<Record<string, string>>('field.notes', {})
   const [last, setLast, badLast] = useLocal('field.demo', places[0].id)
+  const [plans, setPlans, badPlans] = useLocal<Record<string, unknown>>('field.plans', {})
   const product = [...products, ...profile.custom].find((p) => p.id === profile.active) || products[0]
   const [api, setApi] = useState(emptyApi)
   const [place, setPlace] = useState(places.find((p) => p.id === last) || places[0])
   const [recent, setRecent] = useState<Place[]>([])
-  const [dialog, open] = useState<Dialog>(null)
+  const [dialog, setDialog] = useState<Dialog>(null)
+  const [recording, snapshot] = useState<ReturnType<typeof captureRecording>>()
   const [daily, setDaily] = useState(false)
   const [date, changeDate] = useState('')
   const [today, setToday] = useState(localDate)
   const [source, changeSource] = useState<Place['source']>('demo')
   const [notice, warn] = useState('')
-  const [index, pick] = useState(0)
-  const [focused, setFocused] = useState(false)
+  const [selectedSpot, selectSpot] = useState<string | null>('')
   const [other, setOther] = useState<Place>()
   const [generated, setGenerated] = useState<{ local: Strategy; result?: Strategy }>()
-  const [purpose, setPurpose] = useState<'research' | 'pitch'>('pitch')
-  const close = () => open(null)
+  const [purpose, setPurpose] = useState<Entry['purpose']>('pitch')
+  const close = () => setDialog(null)
+  function open(next: Exclude<Dialog, null>) {
+    cancelPending()
+    setDialog(next)
+  }
   const local = useMemo(() => buildStrategy(place, product), [place, product])
   const modelOn = purpose === 'pitch' && !!api.apiKey && !!local.micro.length
   const ready = modelOn && generated?.local === local
@@ -63,7 +79,9 @@ function App() {
     () => (purpose === 'pitch' ? base : interview(place, product, local)),
     [purpose, base, product, place, local],
   )
-  const focus = card.micro[index] || card.micro[0]
+  // 推广与调研可能以不同顺序展示同一组候选点。
+  const index = candidateIndex(card.micro, selectedSpot)
+  const focus = card.micro[index]
   const ai = !modelOn
     ? '本地策略'
     : !ready
@@ -75,13 +93,17 @@ function App() {
   const noteKey = product.id + '/' + place.id
   const archive = filterVisits(visits, date || today, product.id, source)
   const current = filterVisits(visits, today, product.id, place.source)
-  const here = current.filter((v) => v.placeId === place.id)
-  const back = () => {
+  const here = current.filter((v) => v.placeId === place.id && visitResult(v).purpose === purpose)
+  const planSource = daily ? source : place.source
+  const todayPlanKey = planKey(today, product.id, planSource)
+  function back() {
+    cancelPending()
     setDaily(false)
     close()
     if (window.innerWidth <= 900) window.scrollTo(0, 0)
   }
   const showDaily = () => {
+    cancelPending()
     setDaily(true)
     changeSource(place.source)
     changeDate('')
@@ -89,30 +111,46 @@ function App() {
     if (window.innerWidth <= 900)
       requestAnimationFrame(() => document.querySelector('aside')?.scrollIntoView())
   }
-  function choose(next: Place) {
+  // 首查只更新地图，保留当前弹窗、编辑草稿和日报的来源筛选。
+  function showPlace(next: Place, spotName: string | null = '') {
     setPlace(next)
-    setFocused(false)
-    pick(0)
-    back()
+    selectSpot(spotName)
     setOther(undefined)
-    changeSource(next.source)
     if (next.source === 'amap')
       setRecent((prev) => [next, ...prev.filter((p) => p.id !== next.id)].slice(0, 6))
     else setLast(next.id)
   }
-  const map = useAmap(api, place, focused ? focus : undefined, daily ? archive : null, choose, warn)
-  const switching = map.status === 'ready' && place.source !== 'amap'
+  function choose(next: Place, spotName: string | null = '') {
+    showPlace(next, spotName)
+    changeSource(next.source)
+    back()
+  }
+  const map = useAmap(api, place, selectedSpot ? focus : undefined, daily ? archive : null, {
+    onInitial: showPlace,
+    onPlace: choose,
+    onNotice: warn,
+  })
+  const { connecting, disabled } = mapAvailability(map.status, map.busy, place.source)
   const trail = daily && source === place.source ? archive : null
-  const disabled = map.busy || map.status === 'loading' || switching
+  function cancelPending() {
+    // 首次连接仍在读取选点时，演示页的操作不能中断初始化。
+    if (place.source === 'amap') map.cancelQuery()
+  }
   useEffect(() => {
-    const tick = () => setToday(localDate())
+    const tick = () => {
+      const next = localDate()
+      if (today !== next) {
+        if (place.source === 'amap') map.cancelQuery()
+        setToday(next)
+      }
+    }
     const timer = setInterval(tick, 15000)
     window.addEventListener('focus', tick)
     return () => {
       clearInterval(timer)
       window.removeEventListener('focus', tick)
     }
-  }, [])
+  }, [today, place.source, map.cancelQuery])
   useEffect(() => {
     if (!notice) return
     const timer = setTimeout(() => warn(''), 6500)
@@ -152,29 +190,72 @@ function App() {
         ? [next, ...profile.custom.filter((p) => p.id !== next.id)]
         : profile.custom,
     })
-    pick(0)
-    setFocused(false)
+    selectSpot('')
     back()
   }
-  function locate(v: Visit) {
-    if (v.source === 'amap') {
-      if (map.status !== 'ready') {
-        warn('请先连接高德地图，再定位这条实地记录。')
+  function switchPurpose(next: Entry['purpose']) {
+    selectSpot(selectedSpot === null ? null : focus?.name ?? '')
+    setPurpose(next)
+    back()
+  }
+  function locateStop(stop: PlanStop) {
+    locate(planDestination(stop))
+  }
+  function locateVisit(visit: Visit) {
+    locate(visitDestination(visit, visitResult(visit).purpose))
+  }
+  function locate(target: Destination) {
+    if (connecting) {
+      warn('地图正在连接，请稍后再定位。')
+      return
+    }
+    cancelPending()
+    function restore(next: Place) {
+      if (today !== localDate()) {
+        setToday(localDate())
+        warn('日期已切换，请重新选择走访地点。')
         return
       }
-      map.locate(v)
+      const selection = restoreSelection(target, next, buildStrategy(next, product).micro)
+      if (!selection) {
+        warn('未找到原候选点，已保留当前选点。请重新确认走访地点。')
+        return
+      }
+      choose(selection.place, selection.spotName)
+      if (selection.purpose) setPurpose(selection.purpose)
+    }
+    if (target.source === 'amap') {
+      if (map.status !== 'ready') {
+        warn('请先连接高德地图，再定位实地点位。')
+        return
+      }
+      if (!target.center) {
+        warn('无法还原选点中心，请重新选点。')
+        return
+      }
+      map.locate(target.center, restore)
     } else if (map.status === 'ready') {
       warn('请先在连接服务中清除高德配置，再查看演示点位。')
-    } else choose(places.find((p) => p.id === v.placeId) || places[0])
+    } else {
+      const next = places.find((p) => p.id === target.placeId)
+      if (next) restore(next)
+      else warn('未找到原演示地点，已保留当前选点。')
+    }
   }
   function record(entry: Entry) {
-    if (!recording || recording.place !== place) {
+    if (
+      !recording ||
+      recording.place !== place ||
+      recording.productId !== product.id ||
+      recording.purpose !== purpose ||
+      recording.purpose !== entry.purpose
+    ) {
       close()
-      warn('位置已更新，请确认后重新记录。')
+      warn('产品、位置或用途已更新，请确认后重新记录。')
       return
     }
     const now = new Date()
-    const point = recording.card.micro.find((m) => m.name === recording.point) || place
+    const { point } = recording
     const v: Visit = {
       id: crypto.randomUUID?.() || 'visit-' + Date.now(),
       date: localDate(now),
@@ -185,13 +266,14 @@ function App() {
       placeId: place.id,
       areaName: place.name,
       spotName: point.name,
+      spotKind: recording.spotKind,
       city: place.city,
       district: place.district,
       lng: point.lng ?? place.lng,
       lat: point.lat ?? place.lat,
       x: place.x,
       y: place.y,
-      opening: (purpose === 'pitch' ? '体验邀请 · ' : '市场调研 · ') + recording.card.opening,
+      opening: recording.card.opening,
       ...entry,
     }
     save((prev) => [...prev, v])
@@ -206,10 +288,16 @@ function App() {
         : map.status === 'failed'
           ? '已回退演示'
           : '演示模式'
-  const [recording, snapshot] = useState<{ place: Place; card: Strategy; point: string }>()
   function launch(key: 'record' | 'qianyu' | 'practice') {
     if (key === 'qianyu') setOther(choices.find((p) => p.id !== place.id))
-    if (key === 'record' || key === 'practice') snapshot({ place, card, point: focus?.name || place.name })
+    if (key === 'record' || key === 'practice') {
+      const next = captureRecording(place, product.id, card, selectedSpot, purpose)
+      if (!next) {
+        warn('原候选点已更新，请重新选择走访地点。')
+        return
+      }
+      snapshot(next)
+    }
     open(key)
   }
   return (
@@ -263,23 +351,13 @@ function App() {
             <div className="seg">
               <button
                 className={purpose === 'pitch' ? 'chosen' : ''}
-                onClick={() => {
-                  setPurpose('pitch')
-                  pick(0)
-                  setFocused(false)
-                  back()
-                }}
+                onClick={() => switchPurpose('pitch')}
               >
                 推广体验
               </button>
               <button
                 className={purpose === 'research' ? 'chosen' : ''}
-                onClick={() => {
-                  setPurpose('research')
-                  pick(0)
-                  setFocused(false)
-                  back()
-                }}
+                onClick={() => switchPurpose('research')}
               >
                 市场调研
               </button>
@@ -296,6 +374,26 @@ function App() {
           />
         </div>
         <aside>
+          {(!daily || !date || date === today) && (
+            <DailyPlanner
+              key={todayPlanKey}
+              date={today}
+              productName={product.name}
+              source={planSource}
+              plan={readPlan(plans[todayPlanKey], planSource)}
+              visits={daily ? archive : current}
+              candidate={!daily && focus ? makeStop(place, focus.name, card.peak) : undefined}
+              connecting={connecting}
+              disabled={disabled}
+              onOpen={() => {
+                cancelPending()
+                if (!daily && focus) selectSpot(focus.name)
+              }}
+              save={(plan) => setPlans((prev) => ({ ...prev, [todayPlanKey]: plan }))}
+              locate={locateStop}
+              back={back}
+            />
+          )}
           {daily ? (
             <Daily
               product={product}
@@ -303,10 +401,20 @@ function App() {
               date={date || today}
               today={today}
               source={source}
-              changeDate={changeDate}
-              changeSource={changeSource}
-              remove={(id) => save((prev) => prev.filter((v) => v.id !== id))}
-              locate={locate}
+              changeDate={(value) => {
+                cancelPending()
+                changeDate(value)
+              }}
+              changeSource={(value) => {
+                cancelPending()
+                changeSource(value)
+              }}
+              remove={(id) => {
+                cancelPending()
+                save((prev) => prev.filter((v) => v.id !== id))
+              }}
+              locate={locateVisit}
+              onPreview={cancelPending}
               back={back}
             />
           ) : (
@@ -316,8 +424,8 @@ function App() {
               card={card}
               index={index}
               setIndex={(i) => {
-                pick(i)
-                setFocused(true)
+                cancelPending()
+                selectSpot(card.micro[i].name)
               }}
               ai={ai}
               insight={notes[noteKey]}
@@ -330,8 +438,8 @@ function App() {
           )}
         </aside>
       </main>
-      {(badVisits || badProfile || badNotes || badLast) && (
-        <p className="save-error">本地存储不可用，请在关闭前下载日报。</p>
+      {(badVisits || badProfile || badNotes || badLast || badPlans) && (
+        <p className="save-error">本地存储不可用，刷新后可能丢失目标、计划和足迹。请先下载日报。</p>
       )}
       {notice && (
         <div className="toast" role="status">
@@ -373,14 +481,20 @@ function App() {
       )}
       {dialog === 'practice' && recording && (
         <Rehearsal
-          research={purpose === 'research'}
+          research={recording.purpose === 'research'}
           card={recording.card}
           close={close}
           record={() => open('record')}
         />
       )}
       {dialog === 'record' && recording && (
-        <Checkin place={recording.place} point={recording.point} save={record} close={close} />
+        <Checkin
+          place={recording.place}
+          point={recording.point.name}
+          purpose={recording.purpose}
+          save={record}
+          close={close}
+        />
       )}
     </div>
   )

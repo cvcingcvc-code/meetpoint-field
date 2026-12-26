@@ -14,7 +14,9 @@ import {
 } from 'lucide-react'
 import { City3D } from './City3D'
 import { places } from './data'
+import { demoTrail } from './demoTrail'
 import { buildStrategy } from './strategy'
+import { markerStatus } from './visits'
 import type { Place, Product, Visit } from './types'
 
 // A drawn neighbourhood diagram, deliberately independent of geographic tile providers.
@@ -161,7 +163,7 @@ export function CityMap({
   const results = places.filter((p) => (p.city + p.district + p.name + p.type).includes(query.trim()))
   const city = place.source === 'demo' ? place.city : '杭州'
   const markers = places.filter((p) => p.city === city)
-  const visible = trail?.filter((v) => v.source === 'demo' && v.city === city) || []
+  const visible = demoTrail(trail, city)
   const select = (p: Place) => {
     setQuery('')
     setOpen(false)
@@ -220,23 +222,23 @@ export function CityMap({
           {visible.length > 1 && (
             <svg className="trail" viewBox="0 0 100 100" preserveAspectRatio="none">
               <polyline
-                points={visible.map((v) => v.x + ',' + v.y).join(' ')}
+                points={visible.map(({ visit }) => visit.x + ',' + visit.y).join(' ')}
                 vectorEffect="non-scaling-stroke"
               />
             </svg>
           )}
-          {visible.map((v, i) => (
+          {visible.map(({ visit: v, order }, i) => (
             <span
               key={v.id}
               title={v.spotName}
-              className={'number ' + (v.leads ? 'positive' : '')}
+              className={'number ' + (markerStatus(v) !== 'none' ? 'positive' : '')}
               style={{
                 top: v.y + '%',
                 left: v.x + '%',
-                marginLeft: 20 + visible.slice(0, i).filter((o) => o.placeId === v.placeId).length * 18,
+                marginLeft: 20 + visible.slice(0, i).filter(({ visit }) => visit.placeId === v.placeId).length * 18,
               }}
             >
-              {i + 1}
+              {order}
             </span>
           ))}
         </div>
@@ -360,7 +362,7 @@ export function CityMap({
                 ? '拖动旋转 · 点击建筑选点 · 模拟数据'
                 : '演示示意图 · 点位与距离为模拟数据'}
         </span>
-        <button onClick={compare}>
+        <button onClick={compare} disabled={status === 'loading'}>
           区域对比 <ArrowUpRight />
         </button>
       </div>

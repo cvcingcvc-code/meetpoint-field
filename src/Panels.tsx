@@ -18,7 +18,7 @@ import { useState } from 'react'
 import { CopyText, Modal } from './Dialogs'
 import { walkLink } from './spatial'
 import { buildStrategy } from './strategy'
-import { buildReport, summarize } from './visits'
+import { buildReport, researchMetrics, summarize, summaryLines, visitMetrics } from './visits'
 import type { Place, Product, Strategy, Visit } from './types'
 
 type PlanProps = {
@@ -120,10 +120,15 @@ export function Plan({
               <div className="demo">
                 <b>{research ? '追问与验证' : '30 秒体验'}</b> {card.demo}
               </div>
-              <button className="link" onClick={() => open('practice')}>
+              <button className="link" disabled={disabled} onClick={() => open('practice')}>
                 打开见面提词卡 <ArrowUpRight />
               </button>
             </div>
+          </>
+        )}
+        {card.micro.length > 0 && (
+          <>
+            {!focus && <p className="note">当前定位在打卡中心，可另选候选地点。</p>}
             <div className="row spots-head">
               <h3>
                 <MapPin /> 具体去哪里
@@ -259,6 +264,7 @@ type DailyProps = {
   changeDate: (date: string) => void
   remove: (id: string) => void
   locate: (v: Visit) => void
+  onPreview: () => void
   back: () => void
 }
 export function Daily({
@@ -271,11 +277,12 @@ export function Daily({
   changeDate,
   remove,
   locate,
+  onPreview,
   back,
 }: DailyProps) {
   const [preview, set] = useState(false)
   const metrics = summarize(visits)
-  const report = buildReport(visits)
+  const report = preview ? buildReport(visits) : ''
   return (
     <>
       <div className="scroll">
@@ -302,20 +309,6 @@ export function Daily({
             <option value="amap">高德选点记录</option>
           </select>
         </div>
-        <div className="stats">
-          {[
-            ['区域', metrics.regions.length],
-            ['触达', metrics.reach],
-            ['体验', metrics.trials],
-            ['线索', metrics.leads],
-            ['线索率', metrics.reach ? metrics.rate + '%' : '—'],
-          ].map(([k, v]) => (
-            <div key={k}>
-              <b>{v}</b>
-              <small>{k}</small>
-            </div>
-          ))}
-        </div>
         {!visits.length ? (
           <div className="empty">
             <Footprints size={36} />
@@ -327,16 +320,35 @@ export function Daily({
           </div>
         ) : (
           <>
-            <p className="sub">{visits.length} 次手动打卡 · 线索率按同意跟进的人数占触达人数计算。</p>
+            <p className="sub">
+              {metrics.regions.length} 个区域 · {visits.length} 次手动打卡
+              {metrics.pitchVisits > 0 && ' · 线索率 = 推广线索数 ÷ 推广触达人数'}
+            </p>
+            {metrics.pitchVisits > 0 && (
+              <div className="stats">
+                {[
+                  ['推广场次', metrics.pitchVisits],
+                  ['推广触达', metrics.reach],
+                  ['体验', metrics.trials],
+                  ['线索', metrics.leads],
+                  ['线索率', metrics.reach ? metrics.rate + '%' : '—'],
+                ].map(([k, v]) => (
+                  <div key={k}>
+                    <b>{v}</b>
+                    <small>{k}</small>
+                  </div>
+                ))}
+              </div>
+            )}
+            {metrics.research.visits > 0 && <p className="note">{researchMetrics(metrics.research)}</p>}
             {metrics.regions.map((r) => (
               <section className="region" key={r.name}>
                 <div className="row">
                   <h3>{r.name}</h3>
-                  <b>{r.reach ? r.rate + '%' : '—'}</b>
                 </div>
-                <small>
-                  {r.reach} 触达 · {r.trials} 体验 · {r.leads} 有效线索
-                </small>
+                {summaryLines(r).map((line) => (
+                  <small key={line}>{line}</small>
+                ))}
                 {r.visits.map((v) => (
                   <article key={v.id}>
                     <div className="row">
@@ -358,9 +370,7 @@ export function Daily({
                         <Trash2 />
                       </button>
                     </div>
-                    <small>
-                      {v.reach} 触达 · {v.trials} 体验 · {v.leads} 线索
-                    </small>
+                    <small>{visitMetrics(v)}</small>
                     <p>
                       {v.feedback}
                       {v.note && ' · ' + v.note}
@@ -380,7 +390,13 @@ export function Daily({
             <MapPin />
             继续选点
           </button>
-          <button className="primary" onClick={() => set(true)}>
+          <button
+            className="primary"
+            onClick={() => {
+              onPreview()
+              set(true)
+            }}
+          >
             <FileText />
             生成区域日报
           </button>
