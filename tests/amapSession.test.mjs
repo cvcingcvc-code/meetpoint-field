@@ -65,8 +65,8 @@ function fixture(onBasemap) {
     onNotice(message) { notices.push(message) },
   }
   const queries = createPlaceQuery(events.onBusy)
-  function start(input = config, initialTarget = { lng: 120.005, lat: 30.289 }) {
-    return connectAmap(input, mount, { loadAmap, spatial, queries, initialTarget }, events, host)
+  function start(input = config, initialTarget = { lng: 120.005, lat: 30.289 }, preferredCity) {
+    return connectAmap(input, mount, { loadAmap, spatial, queries, initialTarget, preferredCity }, events, host)
   }
   function load() {
     tick(0)
@@ -1093,5 +1093,65 @@ test('逆地理明确报配额或鉴权错误时，不再为缺少样本发起�
   assert.equal(state.place.radius,500)
   assert.equal(state.place.districtVerified,false)
   assert.match(state.place.warning,/额度/)
+  stop()
+})
+
+test('选中缺区划的近名或同名候选不等于同意跨区，冲突时不再扩圈', async () => {
+  for (const missing of ['district', 'city']) {
+    const { ready, state, searches, geo, nearby, notices } = fixture()
+    const stop = await ready()
+    const previous = state.place
+    const pending = state.live.query('上海 徐汇 模速空间')
+    const choice = { name: '模速空间（示例）', location: center, cityname: missing === 'city' ? '' : '上海市' }
+    searches[0]('complete', { poiList: { pois: [choice] } })
+    await setImmediate()
+    state.prompt.select(state.prompt.options[0])
+    await setImmediate()
+    geo[1]('complete', missing === 'city' ? address : {
+      regeocode: { addressComponent: { city: '上海市', district: '浦东新区' } },
+    })
+    nearby[1].done('complete', { poiList: { pois: [] } })
+    await setImmediate()
+    if (nearby[2]) nearby[2].done('complete', { poiList: { pois: hits } })
+    await pending
+    assert.equal(state.place.id, previous.id, missing)
+    assert.equal(nearby.length, 2, '区划冲突不应扩大半径')
+    assert.match(notices.at(-1), /行政区不一致/)
+    stop()
+  }
+})
+
+test('用户在候选列表明确选了其他城市，可以切换，仍以该城市核对逆地理', async () => {
+  const { ready, state, searches, respond, notices } = fixture()
+  const stop = await ready()
+  const pending = state.live.query('上海 徐汇 模速空间')
+  searches[0]('complete', { poiList: { pois: [{ name: '模速空间', cityname: '杭州市', location: center }] } })
+  await setImmediate()
+  assert.equal(state.prompt.options[0].conflict, true)
+  state.prompt.select(state.prompt.options[0])
+  await setImmediate()
+  respond(1)
+  await pending
+  assert.equal(state.place.lng, center.lng)
+  assert.equal(state.place.district, '余杭区')
+  assert.deepEqual(notices, [])
+  stop()
+})
+
+test('未声明城市时唯一同名结果如缺城市，逆地理也不能悄悄切到异地', async () => {
+  const { start, state, load, searches, respond, notices, nearby, geo } = fixture()
+  const stop = start(config, { lng:121.4, lat:31.1 }, () => state.place.city)
+  load()
+  geo[0]('complete', { regeocode: { addressComponent: { province:'上海市', district:'徐汇区' } } })
+  nearby[0].done('complete', { poiList: { pois:nearbyHits(nearby[0].point) } })
+  await setImmediate()
+  const previous = state.place
+  const pending = state.live.query('办公楼')
+  searches[0]('complete', { poiList: { pois: [{ name:'办公楼', location:{...center, lng:120.02} }] } })
+  await setImmediate()
+  respond(1)
+  await pending
+  assert.equal(state.place.id, previous.id)
+  assert.match(notices.at(-1), /行政区不一致/)
   stop()
 })

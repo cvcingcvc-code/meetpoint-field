@@ -71,3 +71,12 @@ test('仅一条包含园区名的附属门店或出入口也要核对，缩写�
   const exact=searchOptions([{name:'上海模速空间',cityname:'上海市',adname:'徐汇区',location:here}],area)
   assert.equal(needsChoice(exact,area),false)
 })
+
+test('园区、社区、校区与市场名称不能当成行政区和城市，保留完整地标', () => {
+  for (const name of ['某某科技园区 北门', '示例开发区 访客中心', '朝晖社区 会议站', '某校区 图书馆', '示例小区会客室']) {
+    assert.deepEqual(explicitArea('上海 '+name), { city:'上海', district:'', name })
+  }
+  assert.equal(explicitArea('人才交流市场'), undefined)
+  assert.deepEqual(explicitArea('深圳市民中心'), {city:'深圳',district:'',name:'市民中心'})
+  assert.deepEqual(explicitArea('上海 徐汇区 某园区 北门'), {city:'上海',district:'徐汇区',name:'某园区 北门'})
+})

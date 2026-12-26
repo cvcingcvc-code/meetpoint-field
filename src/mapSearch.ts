@@ -27,12 +27,16 @@ const districtName = (s: string) => compact(s).replace(/[区县]$/, '')
 
 // 关键词不能用猜测的坐标代替。只有用户明确给出城市或选用了演示地标时才限制搜索范围。
 export function explicitArea(query: string): SearchArea | undefined {
-  const match = /^(上海|杭州|北京|深圳|广州|成都|重庆|天津|南京|武汉|苏州|西安|长沙|厦门|宁波|青岛|[\u4e00-\u9fa5]{2,8}?(?=市))市?\s*(.+)$/.exec(query.trim())
+  const match = /^(上海|杭州|北京|深圳|广州|成都|重庆|天津|南京|武汉|苏州|西安|长沙|厦门|宁波|青岛|[\u4e00-\u9fa5]{2,8}?(?=市(?!场|民)))(?:市(?!场|民))?\s*(.+)$/.exec(query.trim())
   if (!match || match[2] === '市') return
   const [, city, rest] = match
   // “北京路”“南京东路”“苏州河”可能位于另一个城市，不据此限制检索范围。
   if (/^(?:[东西南北中]?路|大道|街道?|河|银行)/.test(rest) && query.trim().startsWith(city + rest)) return
   const sub = /^([^\s]{1,8}?[区县]|徐汇|浦东新区|余杭|西湖|海淀|朝阳)\s*(.+)$/.exec(rest)
+  // 园区、社区或校区很可能只是地标的一部分。保留关键词，让高德返回实际行政区。
+  if (sub && /(?:园区|开发区|社区|校区|小区|景区|街区|展区|厂区|片区|办公区|服务区)$/.test(sub[1])) {
+    return { city, district: '', name: rest }
+  }
   return { city, district: sub?.[1] ?? '', name: sub?.[2] ?? rest }
 }
 

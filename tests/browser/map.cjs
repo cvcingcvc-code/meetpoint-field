@@ -53,7 +53,8 @@ function mockSDK() {
     Geocoder: class {
       getAddress([lng], cb) {
         sdk.counts[1]++
-        const [city, district] = lng === 120 ? ['杭州','余杭区'] : lng === 114 ? ['深圳市','南山区'] : ['上海市','徐汇区']
+        const [city, district] = lng === 120 ? ['杭州','余杭区'] : lng === 114 ? ['深圳市','南山区']
+          : lng === 121.4 ? ['上海市','浦东新区'] : ['上海市','徐汇区']
         cb('complete', { regeocode: { aois: [{name:'模拟园区范围'},{name:[]}], formattedAddress: '模拟地址 ' + lng, addressComponent: { city, district } } })
       }
     },
@@ -64,6 +65,9 @@ function mockSDK() {
         sdk.last = [q, this.opts.city, this.opts.citylimit]
         if (window.testShortName && sdk.counts[0] === 1) return cb('no_data')
         if (window.testShortName) return cb('complete', { poiList: { pois: [options[1]] } })
+        if (q === '上海 徐汇 模拟缺区') return cb('complete', {
+          poiList: { pois: [fixturePOI(121.4, '上海市', '', '模拟待核地址', '模拟缺区分店')] },
+        })
         if (q === '无样本站') return cb('complete',{poiList:{pois:[fixturePOI(121.5,'上海市','徐汇区','测试空集',q)]}})
         if (q === '模拟故障') return cb('error', { info: 'INVALID_USER_DOMAIN' })
         if (q === '模拟空地点') return cb('no_data')
@@ -74,7 +78,7 @@ function mockSDK() {
       }
       searchNearBy(_, [lng], radius, cb) {
         sdk.counts[2]++
-        if (lng === 121.5) return cb('no_data')
+        if (lng === 121.5 || lng === 121.4) return cb('no_data')
         const pois = Array.from({ length: 5 }, (_, i) => ({
           name: i < 2 ? '测试同名办公楼' : '测试园区' + i, type:'写字楼', address: '示例' + (i + 1) + '号',
           location: point(lng + (i+1)/1000),
@@ -236,6 +240,14 @@ function mockSDK() {
       await p.locator('.recommend-list button').filter({hasText:'测试西侧入口'}).click()
       assert.match(await p.locator('.recommend-list button[aria-pressed=true]').innerText(),/测试西侧入口/)
       assert.deepEqual(await count(),[3,2,2])
+      await search('上海 徐汇 模拟缺区')
+      await tap(/模拟待核地址/)
+      await p.getByText(/行政区不一致/).waitFor()
+      assert.deepEqual(await count(), [4,3,3])
+      assert.match(await p.locator('.recommend-list button[aria-pressed=true]').innerText(),/测试西侧入口/)
+      await shot('missing-district')
+      await p.clock.fastForward(7000)
+      await p.getByText(/行政区不一致/).waitFor({state:'hidden'})
       await search('上海冲突')
       await p.getByText(/行政区不一致/).waitFor()
       assert.equal(await p.locator('h1').innerText(),'模速空间')
@@ -263,7 +275,7 @@ function mockSDK() {
       assert.equal(await p.locator('h1').innerText(),'模速空间')
       assert.equal(await p.evaluate(() => !!window._AMapSecurityConfig || JSON.stringify(localStorage).includes('placeholder-browser')),false)
       assert.deepEqual(errors,[])
-      console.log(width, 'mock SDK only: multi-city, cancel, reselect, invalid district, domain error, cross-district and out-of-radius POIs excluded, empty result, map reload, AOI, marker sync, zoom, walk link, empty POIs and mixed radii, clear OK')
+      console.log(width, 'mock SDK only: multi-city, cancel, reselect, missing and invalid districts, domain error, cross-district and out-of-radius POIs excluded, empty result, map reload, AOI, marker sync, zoom, walk link, empty POIs and mixed radii, clear OK')
       await p.close()
     }
     // 自检入口不得改写已有选点，也不能在配置前请求外部脚本。

@@ -117,6 +117,7 @@ async function analyze(
   host: Window,
   { cleanPois, classify }: Spatial,
   seed?: SearchOption,
+  constraint?: Pick<SearchArea, 'city' | 'district'>,
 ) {
   const center = position(point)
   let addressFailed = false
@@ -156,7 +157,8 @@ async function analyze(
   const city = geoCity || seed?.city || ''
   const district = geoDistrict || seed?.district || ''
   const area = { city, district }
-  if (seed && areaConflict(seed, area)) throw new MapIssue(connectionErrors.conflict)
+  if ((seed && areaConflict(seed, area)) || (constraint && areaConflict(constraint, area)))
+    throw new MapIssue(connectionErrors.conflict)
   let hasConflict = false
   function inArea(hit: Hit) {
     if (!areaConflict(area, hitArea(hit))) return true
@@ -285,13 +287,18 @@ function sessionQueries(
       if (!onCenter) events.onNotice('没有匹配的高德地点，请加上城市名或换个关键词。')
       return
     }
+    // 在弹窗里只确认了实际显示的字段。候选缺失区划时，仍需核对原检索范围。
+    // 明确选择另一城市后，不再带上原城市的区名。直接点击坐标不限制城市。
+    const scope = expected ?? (seed && preferred && preferred !== '未知城市'
+      ? { city: preferred, district: '' } : undefined)
+    let constraint = scope
+    if (confirmed && seed && scope) {
+      const changedCity = areaConflict({ city: scope.city, district: '' }, seed)
+      constraint = { city: seed.city || scope.city, district: seed.district || (changedCity ? '' : scope.district) }
+    }
     onCenter?.(point)
-    const { place, cacheable } = await analyze(sdk, point, signal, host, spatial, seed)
+    const { place, cacheable } = await analyze(sdk, point, signal, host, spatial, seed, constraint)
     if (signal.aborted || lifetime.aborted) return
-    const check = confirmed ? seed : expected ?? seed
-    const actual = { city: place.city === '未知城市' ? '' : place.city, district: place.district === '未分区' ? '' : place.district }
-    if ((check && areaConflict(check, actual)) || (seed && areaConflict(seed, actual)))
-      throw new MapIssue(connectionErrors.conflict)
     // 重新提交有歧义的关键词时必须还能改选，不把上次确认的分店当成唯一答案。
     if (cacheable && !confirmed) {
       if (cache.size >= cacheLimit) cache.delete(cache.keys().next().value!)
