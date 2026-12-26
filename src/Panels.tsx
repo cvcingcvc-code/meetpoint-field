@@ -72,6 +72,7 @@ export function Plan({
   const mapped = place.source === 'amap'
   const explanation = explainPlace(place, product)
   const firstChoice = ranking.best?.place.id === place.id && explanation.direct && !ranking.tied
+  const [showFormula, toggleFormula] = useState(false)
   const scope = mapped ? '本市最近查过的选点' : '同城模拟选点'
   return (
     <>
@@ -98,7 +99,7 @@ export function Plan({
           )}
         </div>
         {place.warning && <p className="warning">{place.warning}</p>}
-        <details className="evidence">
+        <details className="evidence" id="place-evidence">
           <summary>
             <span>
               {explanation.categories.map((p) => (
@@ -124,12 +125,22 @@ export function Plan({
                   <span>样本支撑 <b>{explanation.support}</b><small>/30</small></span>
                   <span>相关点位 <b>{explanation.options}</b><small>/15</small></span>
                 </div>
-                <p>{explanation.detail}。餐饮和茶饮各计 1，其他各计 5。相关权重 {explanation.matched}/{explanation.total}，
-                  按比例计匹配分{explanation.byTask && '，仅从产品用途推测再减半'}。支撑分取相关权重，最高 30。
-                  相关点位每处 5 分，最多 3 处。</p>
+                <div className="formula-line">
+                  <span>相关权重 {explanation.matched}/{explanation.total}</span>
+                  <button className="link" aria-expanded={showFormula} onClick={() => toggleFormula(value => !value)}>
+                    {showFormula ? '收起' : '查看'}计算规则 <ChevronDown />
+                  </button>
+                </div>
+                {showFormula && (
+                  <p>{explanation.detail}。餐饮和茶饮各计 1，其他各计 5。相关权重占比乘以 55
+                    {explanation.byTask && '，仅从产品用途推测再减半'}，四舍五入得到匹配分。
+                    支撑分取相关权重，最高 30。相关点位每处 5 分，最多 3 处。
+                    S、A、B 的起分线为 90、75、55，其余为 C。权重是可调整的本地规则。</p>
+                )}
               </>
             ) : <p>{card.evidence}</p>}
-            <p>{explanation.limit}{explanation.counter}</p>
+            <p>{explanation.limit}</p>
+            <p><b>什么时候换点</b>　{explanation.counter}</p>
             {product && <small>试访优先级只用于排顺序，不能说明客流、购买意愿或成交率。</small>}
           </div>
           {mapped && (
@@ -299,7 +310,7 @@ export function Plan({
         </button>}
       </div>
       <div className="panel-foot field-actions">
-        <button className="secondary opener-jump" onClick={() => {
+        <button className={(guide ? 'secondary' : 'primary') + ' opener-jump'} onClick={() => {
           const opener = document.querySelector<HTMLElement>('.opener')
           opener?.focus({ preventScroll: true })
           opener?.scrollIntoView({ block: 'start' })
@@ -307,7 +318,7 @@ export function Plan({
         <button className="secondary" onClick={() => open('simulate')} disabled={disabled || (!guide && !focus)}>
           <MessagesSquare /> 对话预演
         </button>
-        <button className="primary" onClick={() => open('record')} disabled={disabled}>
+        <button className={guide ? 'primary' : 'secondary'} onClick={() => open('record')} disabled={disabled}>
           <NotebookPen />
           {guide ? '记下见闻' : '记录这次见面'}
           {count > 0 && <span className="record-total" aria-label={count + ' 次已记'}>{count > 99 ? '99+' : count}</span>}

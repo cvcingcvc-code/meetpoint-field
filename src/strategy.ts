@@ -98,9 +98,10 @@ export function meetingAt(place: Place, card: Strategy, spot?: MicroSpot): Strat
 function isModelHub(place: Place, scene: Scene) {
   return (
     scene === '办公' &&
+    place.districtVerified !== false &&
     /^上海市?$/.test(place.city) &&
     place.district === '徐汇区' &&
-    place.name.includes('模速空间')
+    /^(上海市?)?(徐汇区?)?模速空间$/.test(place.name.replace(/\s+/g, ''))
   )
 }
 
@@ -134,9 +135,9 @@ function teamVisit(product: Product) {
     }
 }
 
-function conversation(product: Product, scene: Scene, place: Place) {
+function conversation(product: Product, scene: Scene, place: Place, area: Scene) {
   const context = contexts[scene]
-  const startup = scene === '办公' && /创业|孵化|梦想小镇|众创/.test(place.type + place.name)
+  const startup = scene === '办公' && area === scene && /创业|孵化|梦想小镇|众创/.test(place.type + place.name)
   const [sales, content, learner] = roles[scene]
   if (product.id === 'flowpilot')
     return {
@@ -170,7 +171,7 @@ function conversation(product: Product, scene: Scene, place: Place) {
 }
 
 export function buildStrategy(place: Place, product?: Product, analysis = explainPlace(place, product)): Strategy {
-  const { points, scene, ordered, evidence, score, direct } = analysis
+  const { points, scene, meetingScene, ordered, evidence, score, direct } = analysis
   const context = contexts[scene]
   const hub = isModelHub(place, scene) && points.length > 0
   if (!product) {
@@ -195,7 +196,8 @@ export function buildStrategy(place: Place, product?: Product, analysis = explai
     }
   }
   const visit = hub ? teamVisit(product) : undefined
-  const script = visit ?? conversation(product, scene, place)
+  const script = visit ?? conversation(product, meetingScene, place, scene)
+  const topic = contexts[visit ? scene : meetingScene].topic
   const activity = 'activity' in script ? script.activity : undefined
   const { role, question, demo, next } = script
   const micro: MicroSpot[] = ordered
@@ -234,13 +236,13 @@ export function buildStrategy(place: Place, product?: Product, analysis = explai
     micro,
     people: !known
       ? '线索不足，先核实场所用途和可接触的对象。'
-      : `${direct ? '优先约谈' : '先确认能否约到'}${role}，从${context.topic}切入。`,
+      : `${direct ? '优先约谈' : '先确认能否约到'}${role}，从${activity?.topic || topic}切入。`,
     peak: hub ? '先预约，按双方确认的时间碰面' : guidance.when,
     risk: hub
       ? '先获得场地许可和本人同意，在场外公共区域会面。不堵门、不擅自摆展架或拉人进群。'
       : guidance.guard,
     question,
-    opening: `想跟您请教一下${activity?.topic || context.topic}的事，现在方便聊 30 秒吗？${question}`,
+    opening: `想跟您请教一下${activity?.topic || topic}的事，现在方便聊 30 秒吗？${question}`,
     followUp: visit?.subject ?? activity?.probe ?? '最近一次遇到这种情况，您当时是怎么做的？',
     demo,
     next,
@@ -360,8 +362,8 @@ export async function requestStrategy(
 
 // 先听受访者还原最近一次经历，避免从产品档案的痛点直接诱导答案。
 export function interview(place: Place, product: Product, base: Strategy): Strategy {
-  const { scene } = explainPlace(place)
-  const visit = base.micro.length > 0 && isModelHub(place, scene) ? teamVisit(product) : undefined
+  const { scene: area, meetingScene: scene } = explainPlace(place, product)
+  const visit = base.micro.length > 0 && isModelHub(place, area) ? teamVisit(product) : undefined
   const work = business(product)
   const [subject, probe] =
     product.id === 'flowpilot'

@@ -1,4 +1,4 @@
-import { ChevronDown, Compass, LocateFixed, MapPin } from 'lucide-react'
+import { ArrowUpRight, ChevronDown, Compass, LocateFixed, MapPin } from 'lucide-react'
 import { useEffect, useRef } from 'react'
 import type { recommendPlaces } from './recommend'
 import type { MicroSpot, Place, Product } from './types'
@@ -18,6 +18,7 @@ export function Recommendations({ ranking, place, product, spots, index, selectA
   const { rows, best, districts, scope, tied, mixedRadius } = ranking
   const mapped = place.source === 'amap'
   const nearby = mapped && rows.length === 1
+  const current = rows.find(row => row.place.id === place.id)
   const rail = useRef<HTMLDivElement>(null)
   useEffect(() => {
     if (rail.current) rail.current.scrollLeft = 0
@@ -67,6 +68,19 @@ export function Recommendations({ ranking, place, product, spots, index, selectA
             </button>
           ))}
       </div>
+      {current && (
+        <button className="quick-analysis" aria-label="展开当前选点的地图分析" aria-controls="place-evidence"
+          onClick={() => {
+            const analysis = document.querySelector<HTMLDetailsElement>('#place-evidence')
+            if (!analysis) return
+            analysis.open = true
+            analysis.querySelector('summary')?.focus({ preventScroll: true })
+            document.querySelector('.scroll .intro')?.scrollIntoView({ block: 'start' })
+          }}>
+          <span>{best && best !== current && '当前 · '}{current.facts.brief}</span>
+          <span>地图分析 <ArrowUpRight /></span>
+        </button>
+      )}
       {nearby && spots[index] && (
         <p className="active-spot-caption" aria-live="polite">
           {index + 1} · {spots[index].name}

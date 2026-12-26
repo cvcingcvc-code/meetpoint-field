@@ -62,3 +62,12 @@ test('真实模速空间仅调整会面建议，不补演示点、不改评分�
   assert.deepEqual(empty.micro, [])
   assert.match(empty.people, /线索不足/)
 })
+
+test('同名周边的咖啡店、路口和停车场不套用模速空间创业团队的场景',()=>{
+  for (const name of ['模速空间咖啡店','模速空间-A座东门','西岸模速空间停车场','模速空间（便利店）']) {
+    const place={...hub,name,source:'amap',districtVerified:true,type:'测试办公楼'}
+    const pitch=buildStrategy(place,flow)
+    assert.doesNotMatch(pitch.people,/试用跟进的 AI 创业团队/)
+    assert.doesNotMatch(interview(place,flow,pitch).question,/路演上演示/)
+  }
+})

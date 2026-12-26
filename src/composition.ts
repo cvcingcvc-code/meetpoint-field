@@ -73,22 +73,39 @@ export function explainPlace(place: Place, product?: Product) {
   const known = groups.reduce((n, g) => n + g.count, 0)
   const seen = linked.reduce((n, g) => n + g.count, 0)
   const sameScale = [500,1000].includes(place.radius)
-  const verified = place.source === 'demo' || (place.districtVerified !== false && place.city !== '未知城市' && place.district !== '未分区')
-  const supported = known >= 3 && known * 2 >= points.length && verified && sameScale
+  const city = place.city?.trim()
+  const district = place.district?.trim()
+  const verified = place.source === 'demo' || !!(place.districtVerified === true && city && district &&
+    city !== '未知城市' && district !== '未分区')
+  const supported = known >= 3 && known * 2 >= points.length && verified && sameScale && !place.nearbyFailed
   const eligible = supported && seen >= 2
-  const direct = eligible && !byTask && matched * 2 >= total
+  const amenitiesOnly = !!matched && !items.some(item => item.hit && item.weight > 1)
+  const direct = eligible && !byTask && !amenitiesOnly && matched * 2 >= total
   const fit = total ? Math.round(55 * matched / total * (byTask ? 0.5 : 1)) : 0
   const support = Math.min(30, matched)
   const options = Math.min(3, seen) * 5
   const sample = groups.map(g => g.kind + ' ' + g.count + ' 处').join('、') || '样本不足'
   const basis = linked[0] ?? primary
+  // 面向实际经办人的提问应跟随有依据的相关场景。片区类型和到访规则仍看全体样本。
+  const meetingScene = eligible && !byTask && !amenitiesOnly ? basis.kind : scene
   const audience = product?.audience.trim().slice(0,30) || '目标客群'
+  const role = audience.split(/[、，,；;／/]/)[0]
+  const shortRole = /^[\p{Script=Han}A-Za-z]{2,8}$/u.test(role) ? role : '经办人'
+  const brief = !verified ? '区划待核实，暂不排名'
+    : !supported ? '样本不足，先核实场地'
+      : !product ? `${primary.count} 处${scene} · 聊${topics[scene]}`
+        : !eligible ? `${primary.count} 处${scene} · 客群待核实`
+          : byTask ? `${basis.count} 处${basis.kind} · 仅用途推测`
+            : amenitiesOnly ? '只有配套相关 · 先核实对象'
+              : `${basis.count} 处${basis.kind} · ${direct ? '可问' : '核实'}${shortRole}`
   const reason = !supported
     ? !verified ? '行政区待核实，暂不参与排名。'
+      : place.nearbyFailed ? '周边请求未完成，保留已返回的场所供核实，暂不参与排名。'
       : !sameScale ? '范围待核实，暂不参与排名。'
         : '场所样本不足，先确认用途与接待条件，再决定是否到访。'
     : !product ? `有 ${primary.count} 处${scene}类样本，可以请教${topics[scene]}的实际做法。`
       : !linked.length ? `以${scene}类为主，尚无场所能直接关联「${audience}」。建议先核实对象。`
+        : amenitiesOnly ? `仅 ${seen} 处配套餐饮或茶饮与档案有关，先核实能否约到「${audience}」。`
         : `${basis.count} 处${basis.kind}类样本涉及${topics[basis.kind]}，${byTask ? '仅从产品用途推测，需核对' : '可先询问'}「${audience}」。`
   const limit = !verified ? '区划待确认，不跨区推断。'
     : `已识别 ${known}/${points.length} 处${known < 5 ? '，样本偏少' : ''}。仍需核实实际职责、开放时间与许可。`
@@ -106,7 +123,7 @@ export function explainPlace(place: Place, product?: Product) {
     || b.weight - a.weight || Number(b.kind === scene) - Number(a.kind === scene)
     || (a.poi.distance ?? Infinity) - (b.poi.distance ?? Infinity) || a.poi.name.localeCompare(b.poi.name, 'zh-CN'))
   return {
-    scene, points, categories, ordered, sample, supported, eligible, direct, byTask, seen, known, matched, total,
+    scene, meetingScene, points, categories, ordered, sample, supported, eligible, direct, byTask, seen, known, matched, total, brief,
     fit, support, options, score: fit + support + options, reason, limit, counter, detail, evidence,
   }
 }

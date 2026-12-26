@@ -445,6 +445,7 @@ function App() {
           <div>
             见一面<small>MeetPoint AI</small>
           </div>
+          <span className="mission">选一站，问一件事，带回一个发现</span>
         </div>
         <nav>
           <button className={!daily ? 'on' : ''} onClick={back}>

@@ -94,3 +94,58 @@ test('分类依据来自可用的去重样本，说明、加总、未确认条�
   assert.match(result.detail,/4.*办公|办公.*4/)
   assert.doesNotMatch(result.detail,/越界|高校/)
 })
+
+test('高德查询必须明确核实区划，缺字段或周边请求失败的残余样本保留查看但不参排',()=>{
+  const healthy=sample({办公:5},{source:'amap',districtVerified:true})
+  const incomplete=[
+    {...healthy,id:'no-flag',districtVerified:undefined},
+    {...healthy,id:'partial',nearbyFailed:true},
+    {...healthy,id:'empty',district:'   '},
+    {...healthy,id:'city',city:''},
+  ]
+  for(const point of incomplete){
+    const facts=explainPlace(point,flow)
+    assert.equal(facts.supported,false,point.id)
+    assert.equal(facts.direct,false)
+    assert.equal(facts.points.length,5)
+    assert.match(facts.reason,/核实|不参与|暂缓/)
+    assert.equal(recommendPlaces(point,[point],flow).best,undefined)
+  }
+})
+
+test('混合片区的相邻办公样本能改变请教对象，但少量样本不能冒充片区主场景',async()=>{
+  const {interview,meetingGuide}=await import('../src/strategy.ts')
+  const mixed=sample({商场:9,办公:2})
+  const scene=explainPlace(mixed,flow)
+  const pitch=buildStrategy(mixed,flow)
+  assert.equal(scene.scene,'商业')
+  assert.equal(scene.direct,false)
+  assert.match(scene.reason,/办公/)
+  assert.match(pitch.micro[0].name,/办公/)
+  assert.match(pitch.people,/负责客户跟进的销售或运营同事/)
+  assert.doesNotMatch(pitch.people,/店长/)
+  assert.doesNotMatch(interview(mixed,flow,pitch).question,/店里|顾客/)
+  assert.doesNotMatch(meetingGuide(mixed,'验证产品',flow,pitch,pitch.micro[0]).followUp,/店里|顾客/)
+  assert.match(scene.brief,/办公|核实/)
+  assert.match(scene.counter,/经办人|条件/)
+  const reverse=sample({办公:7,商场:2})
+  assert.match(buildStrategy(reverse,voice).people,/门店/)
+  assert.match(explainPlace(reverse,voice).brief,/商业|门店/)
+})
+
+test('只有配套餐饮、仅用途推测或无产品，首页提示不能把客群、客流和成交说成已确认',()=>{
+  const tea=sample({咖啡:12})
+  const weak=explainPlace(tea,voice)
+  assert.ok(!weak.direct)
+  assert.match(weak.reason,/配套|核实/)
+  assert.doesNotMatch(weak.brief,/已确认|有顾客|可获客/)
+  const byTask=explainPlace(featuredPlace,{...flow,audience:'不确定',tagline:'协助客户跟进'})
+  assert.ok(byTask.byTask)
+  assert.match(byTask.brief,/推测|待核实/)
+  const walk=explainPlace(featuredPlace)
+  assert.doesNotMatch(walk.brief,/匹配|客户|\d+ 分/)
+  assert.match(walk.brief,/办公/)
+  const seen=explainPlace(featuredPlace,flow)
+  assert.match(seen.brief,/5 处办公.*销售/)
+  assert.ok(seen.brief.length<19)
+})

@@ -38,7 +38,8 @@ test('杭州、北京和新增演示场景能按档案和目标客群给出不�
 })
 
 test('只比较同城同来源已查地点，去重后保留最新样本，无足够证据不硬推', () => {
-  const selected={...featuredPlace,source:'amap',id:'a',city:'上海市'}
+  // 与 SDK 真实构造的已核验样本保持一致。缺少核验状态另测为不参与排名。
+  const selected={...featuredPlace,source:'amap',id:'a',city:'上海市',districtVerified:true}
   const old={...selected,rawPois:[],poIs:[]}
   const options=[featuredPlace,old,{...selected,id:'b',city:'上海',radius:1000},{...selected,id:'c',city:'北京'}]
   const result=recommendPlaces(selected,options,flow)

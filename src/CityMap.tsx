@@ -279,7 +279,8 @@ export function CityMap({
                     {priority?.eligible && <b aria-label={'试访优先级 ' + priority.score + ' 分'}>{priority.score}</b>}
                   </span>
                 </button>
-                <span className={'zone zone-' + i}>{p.district}</span>
+                {markers.findIndex(marker => marker.district === p.district) === i &&
+                  <span className={'zone zone-' + i}>{p.district}</span>}
               </div>
             )
           })}
