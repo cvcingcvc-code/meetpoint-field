@@ -10,7 +10,9 @@ assert.equal(new URL(url).hostname,'127.0.0.1')
     p.setDefaultTimeout(6500)
     p.on('pageerror',e=>errors.push(e.message))
     let state='ok'
-    await p.route('**/*',r=>{
+    let release
+    const held = new Promise(resolve => { release=resolve })
+    await p.route('**/*',async r=>{
       const req=r.request(),u=new URL(req.url())
       if(u.origin===new URL(url).origin)return r.continue()
       if(u.href!=='https://model.example.invalid/v1/chat/completions') {
@@ -22,6 +24,10 @@ assert.equal(new URL(url).hostname,'127.0.0.1')
       const payload=req.postDataJSON()
       const input=JSON.parse(payload.messages[1].content)
       requests.push(input)
+      if(state==='timeout') {
+        await held
+        return r.abort().catch(()=>{})
+      }
       const generated={
         opening:'您现在方便聊聊上次怎么交接任务吗？',
         next:state==='bad'?'这里每天有三百人经过':'可以再请教一个细节吗？',
@@ -71,13 +77,20 @@ assert.equal(new URL(url).hostname,'127.0.0.1')
     await click('探讨合作')
     await p.waitForTimeout(450)
     assert.equal(requests.length,3)
+    state='timeout'
+    await click('推广体验')
+    await p.getByText(/模型生成中/).waitFor()
+    await p.getByText(/模型不可用，已用本地推断/).waitFor({timeout:18500})
+    release()
+    assert.equal(requests.length,4)
+    assert.match(await p.locator('.opener').innerText(),/方便/)
     assert.doesNotMatch(JSON.stringify(requests),/模拟现场记录|模速空间|徐汇|梦想小镇|望京|地址|经度|纬度|browser-fake|场外公共会面区|spotName|placeId/)
     assert.doesNotMatch(await p.evaluate(()=>JSON.stringify(localStorage)),/browser-fake|model.example|local-test/)
     await p.reload()
     assert.match(await source.innerText(),/本地推断/)
     await p.waitForTimeout(500)
-    assert.equal(requests.length,3)
+    assert.equal(requests.length,4)
     assert.deepEqual(errors,[])
-    console.log('Mock model only: grounded score, local locations and feedback, gated trial, invalid claim and HTTP error fallback, reload clears config OK')
+    console.log('Mock model only: grounded score, local locations and feedback, gated trial, invalid claim, timeout and HTTP error fallback, reload clears config OK')
   } finally { await b.close() }
 })()

@@ -191,3 +191,17 @@ test('模型输出包含无来源的地点、客流、成效、索取联系方�
   value={...generated,opening:'现在开始体验。'}
   await assert.rejects(request(),/文案/)
 })
+
+test('模型调用前发现档案带联系方式或证件信息就保留在本地，返回越界动作也不进入提词', async(t)=>{
+  const fetch = t.mock.method(globalThis,'fetch', async()=>answer(generated))
+  for(const field of [{hook:'联系 138 0000 0000'},{pain:'请打开 x@example.invalid 的回访记录'},
+    {name:'微信号 abcdefg'},{audience:'客户身份证号'}]){
+    await assert.rejects(requestStrategy(office,{...flow,...field},api,new AbortController().signal),/敏感/)
+  }
+  assert.equal(fetch.mock.callCount(),0)
+  for (const field of [{opening:'按我说的做，现在就下单？'},{demo:'试用虚构样例，再把通讯录全部发来'},
+    {next:'发邮件到 x@example.invalid'},{next:'请把您客户的手机号码发我'}]) {
+    fetch.mock.mockImplementation(async()=>answer({...generated,...field}))
+    await assert.rejects(request(),/文案/)
+  }
+})

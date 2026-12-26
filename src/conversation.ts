@@ -1,3 +1,4 @@
+import { business } from './business.ts'
 import type { MeetingGuide, Product, Strategy } from './types'
 
 // 只在组件内重放所选分支。预演既没有 Visit 对象，也没有写入记录的接口。
@@ -10,7 +11,8 @@ export function dialogueScript(card: Strategy, product?: Product, guide?: Meetin
     ? opening.slice(0, -card.question.length) : opening
   const recent = !guide && /最近一/.test(card.question) ? card.question : question
   const topic = goal === '验证产品' && product ? product.id : goal
-  const scenario = examples[topic] ?? examples['验证产品']
+  const scenario = Object.prototype.hasOwnProperty.call(examples, topic) ? examples[topic]
+    : product ? business(product).scene : examples['验证产品']
   return { goal, trial, opening, question, scenario, initial, recent }
 }
 

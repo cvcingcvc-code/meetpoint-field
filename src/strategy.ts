@@ -1,3 +1,4 @@
+import { business, customGoal, customDemo } from './business.ts'
 import { explainPlace, venue, type Scene } from './composition.ts'
 export { explainPlace } from './composition.ts'
 import type { ApiConfig, MeetingGoal, MeetingGuide, MicroSpot, Place, Product, Strategy } from './types'
@@ -158,11 +159,13 @@ function conversation(product: Product, scene: Scene, place: Place) {
       demo: '用一道比例换算样题生成三步学习卡，遮住答案，请对方试做第一步。',
       next: '愿意换一道同类题，试试能否自己做出第一步吗？',
     }
+  const activity = business(product)
   return {
-    role: product.audience.trim() || '目标用户',
-    question: `做${context.topic}时，您也遇到过“${product.pain}”吗？`,
-    demo: `用虚构样例演示“${product.hook}”，请对方指出最想改的一步。`,
-    next: `愿意再用一个脱敏场景试试 ${product.name}，看看哪一步能省下来吗？`,
+    role: product.audience.trim() || '实际经办人',
+    question: activity.recent,
+    demo: customDemo(product),
+    next: '这件事里，哪些做法您想保留下来？也可以先聊到这里。',
+    activity,
   }
 }
 
@@ -192,7 +195,9 @@ export function buildStrategy(place: Place, product?: Product, analysis = explai
     }
   }
   const visit = hub ? teamVisit(product) : undefined
-  const { role, question, demo, next } = visit ?? conversation(product, scene, place)
+  const script = visit ?? conversation(product, scene, place)
+  const activity = 'activity' in script ? script.activity : undefined
+  const { role, question, demo, next } = script
   const micro: MicroSpot[] = ordered
     .slice(0, 3)
     .map(({ poi, kind, hit }, index) => {
@@ -235,8 +240,8 @@ export function buildStrategy(place: Place, product?: Product, analysis = explai
       ? '先获得场地许可和本人同意，在场外公共区域会面。不堵门、不擅自摆展架或拉人进群。'
       : guidance.guard,
     question,
-    opening: `想跟您请教一下${context.topic}的事，现在方便聊 30 秒吗？${question}`,
-    followUp: visit?.subject ?? '最近一次遇到这种情况，您当时是怎么做的？',
+    opening: `想跟您请教一下${activity?.topic || context.topic}的事，现在方便聊 30 秒吗？${question}`,
+    followUp: visit?.subject ?? activity?.probe ?? '最近一次遇到这种情况，您当时是怎么做的？',
     demo,
     next,
   }
@@ -266,13 +271,15 @@ micro 逐一使用传入的 index，每个一次，每项 action 给一个不同
 场所仅提示可能的情境。禁止输出地名、坐标、距离、楼层、营业时间、客流、人物身份、转化预测、虚假产品能力或索取个人信息。`
 
 // 模型只提供待核对的话术。检测到客流、成效、联系人或具体地址等断言就整卡回退。
-const unsupported = /人流|客流|转化|成交率|成功率|预计|保证|客户名单|联系电话|手机号|加微信|扫码|二维码|索取|定位到|已同意|不必征求|无须同意|不用同意|直接演示|(?:广场|大厦|园区|地铁站|咖啡馆|写字楼|路口)|[\d一二三四五六七八九十百千万两]+\s*(?:人|名|位客户|家客户|家企业|楼|层|号楼|个客户)|\d{6,}/
+const sensitive = /(?:[0-9][ -]?){7,}|[\w.+-]+@[\w.-]+|微信号|身份证|通讯录|电子邮箱|手机号码|联系电话|个人住址|客户名单|(?:api[_ -]?key|securityJsCode)\s*[:：=]/i
+const unsupported = /人流|客流|转化|成交率|下单|强制|自动订阅|成功率|预计|保证|客户名单|联系电话|手机号|加微信|扫码|二维码|索取|定位到|已同意|不必征求|无须同意|不用同意|直接演示|(?:广场|大厦|园区|地铁站|咖啡馆|写字楼|路口)|[\d一二三四五六七八九十百千万两]+\s*(?:人|名|位客户|家客户|家企业|楼|层|号楼|个客户)|\d{6,}/
 function line(value: unknown): string {
   if (
     typeof value !== 'string' ||
     !value.trim() ||
     value.length > 100 ||
-    unsupported.test(value) ||
+    sensitive.test(value.normalize('NFKC')) ||
+    unsupported.test(value.normalize('NFKC')) ||
     /[\r\n]|https?:|经度|纬度|\d+\s*(米|楼|层|%|％)|客流/.test(value)
   ) {
     throw new Error('模型文案无效')
@@ -301,7 +308,7 @@ function readResponse(content: unknown, local: Strategy): Strategy {
   })
   const opening = line(data.opening)
   const demo = line(data.demo)
-  if (!/[？?]$/.test(opening) || !/示例|样例|虚构|模拟|例子/.test(demo))
+  if (!/[？?]$/.test(opening) || !/方便|愿意|有空|可以|能否|能不能/.test(opening) || !/示例|样例|虚构|模拟|例子/.test(demo))
     throw new Error('模型文案缺少询问或虚构样例')
   return { ...local, micro, opening, demo, next: line(data.next) }
 }
@@ -322,6 +329,9 @@ export async function requestStrategy(
 
   // 地名、地址、坐标和距离保留在浏览器。模型只看到匿名场景和本地候选索引。
   const { name, audience, pain, hook } = product
+  if ([name, audience, pain, hook].some(v => sensitive.test((v ?? '').normalize('NFKC')))) {
+    throw new Error('产品资料可能包含敏感信息，已保留本地策略')
+  }
   const input = {
     product: { name, audience, pain, hook },
     context: local.people,
@@ -352,6 +362,7 @@ export async function requestStrategy(
 export function interview(place: Place, product: Product, base: Strategy): Strategy {
   const { scene } = explainPlace(place)
   const visit = base.micro.length > 0 && isModelHub(place, scene) ? teamVisit(product) : undefined
+  const work = business(product)
   const [subject, probe] =
     product.id === 'flowpilot'
       ? [
@@ -371,10 +382,7 @@ export function interview(place: Place, product: Product, base: Strategy): Strat
           ]
         : product.id === 'voicebox'
           ? ['最近一条对外介绍是怎样做出来的？', '从初稿到发布，哪一处改动让你印象最深？']
-          : [
-              '能讲讲最近一次做' + contexts[scene].topic + '相关工作的过程吗？',
-              '您当时用了什么工具？它在哪一步帮上了忙？',
-            ]
+          : [work.recent, work.probe]
   return {
     ...base,
     question: visit?.subject ?? subject,
@@ -399,8 +407,14 @@ export function meetingGuide(
   goal: MeetingGoal,
   product?: Product,
   base = buildStrategy(place, product),
+  focus?: Pick<MicroSpot, 'name'>,
 ): MeetingGuide {
   const { scene } = explainPlace(place)
+  const selected = focus && place.rawPois.find(p => p.name === focus.name)
+  const at = selected ? venue(selected) : scene
+  if (product && !['flowpilot', 'voicebox', 'studybuddy'].includes(product.id)) {
+    return customGoal(business(product), goal, at, base.micro.length ? base.demo : undefined)
+  }
   const hub = base.micro.length > 0 && isModelHub(place, scene)
   if (goal === '了解行业') {
     const topic = hub ? '创业团队怎么把路演里的想法做成产品' : contexts[scene].topic

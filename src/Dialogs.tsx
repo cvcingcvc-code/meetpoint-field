@@ -111,7 +111,7 @@ export function ProductDialog({
   return (
     <Modal
       title={draft ? '产品档案' : '这次带产品吗？'}
-      subtitle={draft ? '填写产品资料，方便在不同地点准备提问和体验。' : '受 2050 大会启发，带着一个问题去见人。产品可以不选。'}
+      subtitle={draft ? '用一件具体工作描述用途。请勿填写姓名、联系方式或客户原声。' : '受 2050 大会启发，带着一个问题去见人。产品可以不选。'}
       close={close}
     >
       {!draft ? (

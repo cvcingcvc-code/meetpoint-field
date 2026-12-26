@@ -136,3 +136,12 @@
   .trial-grid span { padding: 6px; font-size: 12px; }
   .trial-grid b { font-size: 12px; }
 }
+
+/* 常见 720 高笔记本上保留完整的保存入口，不缩小现场提词。 */
+@media (min-width: 640px) and (max-height: 805px) {
+  dialog:has(.cue) { width: min(560px,94vw); max-height: 94dvh; }
+  .modal-inside:has(.cue) { padding-block: 16px 18px; }
+  .modal-inside:has(.cue) .cue { padding: 10px 14px; margin-block: 7px; }
+  .modal-inside:has(.cue) .actions { margin-top: 12px; }
+  .modal-inside:has(.cue) .trial-reveal { margin-top: 10px; }
+}

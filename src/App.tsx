@@ -71,10 +71,6 @@ function App() {
     setDialog(next)
   }
   const local = useMemo(() => buildStrategy(place, product), [place, product])
-  const guide = useMemo(
-    () => goal ? meetingGuide(place, goal, product, local) : undefined,
-    [place, goal, product, local],
-  )
   const modelOn = !!product && purpose === 'pitch' && !!api.apiKey && !!local.micro.length
   const ready = modelOn && generated?.local === local
   const base = (ready && generated.result) || local
@@ -85,6 +81,10 @@ function App() {
   // 推广与调研可能以不同顺序展示同一组候选点。
   const index = candidateIndex(areaCard.micro, selectedSpot)
   const focus = areaCard.micro[index]
+  const guide = useMemo(
+    () => goal ? meetingGuide(place, goal, product, local, focus) : undefined,
+    [place, goal, product, local, focus],
+  )
   const card = useMemo(() => meetingAt(place, areaCard, focus), [place, areaCard, focus])
   const ai = !modelOn
     ? '本地推断'
