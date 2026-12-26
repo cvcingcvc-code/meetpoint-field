@@ -1,4 +1,5 @@
-import type { Place, Point, Visit } from './types'
+import { validCheck } from './validation.ts'
+import type { NextCheck, Place, Point, Visit } from './types'
 import { readPoint } from './spatial.ts'
 
 export type DailyGoal = { target: number; question: string }
@@ -9,7 +10,7 @@ export type PlanStop = Pick<Place, 'city' | 'source' | 'lng' | 'lat'> & {
   peak: string
   spotPoint?: Point
 }
-export type DailyPlan = { goal?: DailyGoal; stops: PlanStop[] }
+export type DailyPlan = { goal?: DailyGoal; stops: PlanStop[]; check?: NextCheck }
 
 export function planKey(date: string, productId: string, source: Place['source']) {
   return JSON.stringify([date, productId, source])
@@ -24,8 +25,9 @@ export function parseGoal(target: string, question: string): DailyGoal | null {
 // 本地缓存可能只剩部分字段。跳过损坏的条目，仍可打开地图和其他可用站点。
 export function readPlan(value: unknown, source: Place['source']): DailyPlan {
   if (!value || typeof value !== 'object') return { stops: [] }
-  const { goal, stops } = value as Partial<DailyPlan>
+  const { goal, stops, check } = value as Partial<DailyPlan>
   const plan: DailyPlan = { stops: [] }
+  if (validCheck(check)) plan.check = check
   if (goal && Number.isSafeInteger(goal.target) && goal.target > 0 && typeof goal.question === 'string') {
     plan.goal = goal
   }

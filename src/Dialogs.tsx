@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { ArrowUpRight, Check, Copy, FileText, MapPin, MessageCircle, Plus, X } from 'lucide-react'
 import { dialogueScript, invitation } from './conversation'
 import { Trial } from './Trial'
@@ -14,8 +14,10 @@ export function Modal({
   subtitle,
   close,
   children,
-}: Close & { title: string; subtitle: string; children: ReactNode }) {
+  footer,
+}: Close & { title: string; subtitle: string; children: ReactNode; footer?: ReactNode }) {
   const dialog = useRef<HTMLDialogElement>(null)
+  const content = <><p className="sub">{subtitle}</p>{children}</>
   useEffect(() => {
     const modal = dialog.current!
     modal.showModal()
@@ -30,15 +32,19 @@ export function Modal({
         if (e.target === dialog.current) close()
       }}
     >
-      <div className="modal-inside">
+      <div className={footer ? 'modal-inside form-layout' : 'modal-inside'}>
         <div className="row">
           <h2 id="modal-title">{title}</h2>
           <button className="icon" aria-label="关闭" onClick={close}>
             <X />
           </button>
         </div>
-        <p className="sub">{subtitle}</p>
-        {children}
+        {footer ? (
+          <>
+            <div className="form-body">{content}</div>
+            <div className="form-footer">{footer}</div>
+          </>
+        ) : content}
       </div>
     </dialog>
   )
@@ -285,7 +291,7 @@ export function ApiDialog({ api, failure, check, initialKeyword, save, close }: 
   )
 }
 
-export type Entry = Pick<Visit, 'feedback' | 'note' | 'next'> & VisitResult
+export type Entry = Pick<Visit, 'feedback' | 'note' | 'next' | 'hypothesis'> & VisitResult
 
 type CheckinProps = Close & {
   place: Place
@@ -293,6 +299,7 @@ type CheckinProps = Close & {
   productName: string
   purpose: Entry['purpose']
   guide?: MeetingGuide
+  hypothesis?: Visit['hypothesis']
   save: (entry: Entry) => void
 }
 
@@ -302,32 +309,54 @@ export function Checkin({
   productName,
   purpose,
   guide,
+  hypothesis,
   save,
   close,
 }: CheckinProps) {
+  const formId = useId()
   const [counts, setCounts] = useState(['', '0', '0'])
   const [feedback, setFeedback] = useState(guide ? '新发现' : '暂无反馈')
   const [note, setNote] = useState('')
   const [next, setNext] = useState('')
   const [tried, setTried] = useState(false)
+  const [draft, setDraft] = useState(hypothesis?.text ?? '')
+  const text = draft.trim()
+  const origin = hypothesis && text === hypothesis.text ? hypothesis.origin : '我的判断'
+  const original: Pick<Visit, 'hypothesis'> = text ? { hypothesis: { text, origin } } : {}
+  const needsEvidence = feedback === '支持假设' && (!text || !note.trim())
+  const assumption = hypothesis && (
+    <label>
+      原假设 · {origin}（可改或清空）
+      <input maxLength={160} value={draft} onChange={(event) => setDraft(event.target.value)}
+        placeholder="出发前想验证的判断" />
+      {needsEvidence && <small className="problem">请写明假设和支持它的具体经历。</small>}
+    </label>
+  )
   const subtitle = (place.source === 'demo' ? '演示记录 · ' : '高德选点 · ') +
     (place.name === point ? point : place.name + ' / ' + point)
+  const submit = (disabled: boolean) => (
+    <button form={formId} disabled={disabled || needsEvidence} className="primary full">
+      <MapPin /> 保存到今日足迹
+    </button>
+  )
   if (purpose === 'conversation') {
     if (!guide) return null
     return (
-      <Modal title="记下见闻" subtitle={subtitle + ' · ' + productName + ' · ' + guide.goal} close={close}>
+      <Modal title="记下见闻" subtitle={subtitle + ' · ' + productName + ' · ' + guide.goal}
+        close={close} footer={submit(!note.trim())}>
         <p className="note">{guide.recap}</p>
-        <form onSubmit={(e) => {
+        <form id={formId} onSubmit={(e) => {
           e.preventDefault()
-          if (note.trim()) save({
-            purpose, goal: guide.goal, question: guide.followUp, feedback, note: note.trim(), next: next.trim(),
+          if (note.trim() && !needsEvidence) save({
+            purpose, goal: guide.goal, question: guide.followUp, feedback, note: note.trim(), next: next.trim(), ...original,
             ...(guide.example && tried ? { tried: true } : {}),
           })
         }}>
+          {assumption}
           <label>
             现场反馈
             <select value={feedback} onChange={(e) => setFeedback(e.target.value)}>
-              {['新发现', '反例', '现有做法够用', '愿意再聊', '当下没空', '明确拒绝'].map((tag) => (
+              {['新发现', '反例', ...(hypothesis ? ['支持假设'] : []), '现有做法够用', '愿意再聊', '当下没空', '明确拒绝'].map((tag) => (
                 <option key={tag}>{tag}</option>
               ))}
             </select>
@@ -351,9 +380,6 @@ export function Checkin({
             </label>
           )}
           <small>只保存见闻，不计入推广或调研数字。分享前请去掉身份信息。</small>
-          <button disabled={!note.trim()} className="primary full">
-            <MapPin /> 保存到今日足迹
-          </button>
         </form>
       </Modal>
     )
@@ -372,11 +398,13 @@ export function Checkin({
       title={research ? '记录市场调研' : '记录推广体验'}
       subtitle={subtitle}
       close={close}
+      footer={submit(!!problem)}
     >
       <form
+        id={formId}
         onSubmit={(e) => {
           e.preventDefault()
-          if (!problem) save({ ...result, feedback, note: note.trim(), next: next.trim() })
+          if (!problem && !needsEvidence) save({ ...result, feedback, note: note.trim(), next: next.trim(), ...original })
         }}
       >
         <div className="columns">
@@ -405,6 +433,7 @@ export function Checkin({
         ) : (
           <small>有效线索指明确同意后续联系的人。只观察未交谈，可记 0 人。</small>
         )}
+        {assumption}
         <label>
           现场反馈
           <select value={feedback} onChange={(e) => setFeedback(e.target.value)}>
@@ -413,6 +442,7 @@ export function Checkin({
               '愿意再聊',
               research ? '现有做法够用' : '希望试用',
               ...(research ? ['反例'] : []),
+              ...(hypothesis ? ['支持假设'] : []),
               '场景不符',
               '当下没空',
               '场地受限',
@@ -441,10 +471,6 @@ export function Checkin({
             placeholder={research ? '例如，再访谈一位使用不同方法的人' : '例如，周四带上脱敏的门店交接样例'}
           />
         </label>
-        <button disabled={!!problem} className="primary full">
-          <MapPin />
-          保存到今日足迹
-        </button>
       </form>
     </Modal>
   )

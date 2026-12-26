@@ -3,10 +3,16 @@ import { useState } from 'react'
 import type { Visit } from './types'
 import { nextLabel, summaryLines, visitLabel, visitMetrics, visitPoint } from './visits'
 import { feedbackText, type WeekSummary } from './weekly'
+import { canReview } from './validation'
 
-type BreakdownProps = { week: WeekSummary; locate: (visit: Visit) => void; cancelPending: () => void }
+type BreakdownProps = {
+  week: WeekSummary
+  locate: (visit: Visit) => void
+  cancelPending: () => void
+  edit: (visit: Visit) => void
+}
 
-function ByDay({ week, locate, cancelPending }: BreakdownProps) {
+function ByDay({ week, locate, cancelPending, edit }: BreakdownProps) {
   const [chosen, select] = useState(week.visits[week.visits.length - 1].date)
   const day = week.days.find((item) => item.date === chosen)!
   const max = Math.max(...week.days.map((item) => item.visits.length))
@@ -39,13 +45,14 @@ function ByDay({ week, locate, cancelPending }: BreakdownProps) {
           {item.purpose === 'conversation' && item.question && <small>当时的追问 · {item.question}</small>}
           {feedbackText(item) && <p>{feedbackText(item)}</p>}
           {item.next && <p>{nextLabel(item)} · {item.next}</p>}
+          {canReview(item) && <button className="link" onClick={() => edit(item)}>核对下一问</button>}
         </article>
       ))}
     </section>
   )
 }
 
-function RegionReview({ region }: { region: WeekSummary['regions'][number] }) {
+function RegionReview({ region, edit }: { region: WeekSummary['regions'][number]; edit: BreakdownProps['edit'] }) {
   const { counter, action } = region
   return (
     <section className="region week-region">
@@ -80,6 +87,7 @@ function RegionReview({ region }: { region: WeekSummary['regions'][number] }) {
       <div className="note">
         <b>下周先验证什么</b>
         <p>{region.question}</p>
+        {counter && canReview(counter) && <button className="link" onClick={() => edit(counter)}>核对反例的下一问</button>}
         {action && <p>记录的下一步 · {action.date.slice(5)} · {visitPoint(action)}<br />{action.next}</p>}
         {!!region.recent.length && <small>{region.suggestion}</small>}
       </div>
@@ -87,7 +95,7 @@ function RegionReview({ region }: { region: WeekSummary['regions'][number] }) {
   )
 }
 
-export function Weekly({ week, locate, cancelPending }: BreakdownProps) {
+export function Weekly({ week, locate, cancelPending, edit }: BreakdownProps) {
   const [byDay, change] = useState(false)
   return (
     <>
@@ -100,8 +108,8 @@ export function Weekly({ week, locate, cancelPending }: BreakdownProps) {
       </div>
       <small>{week.pitchVisits ? '按场次累计。比较区域时请核对样本量，线索率高低不能单独证明产品效果。' : '仅汇总手动记录，个人经历仍需交叉核实。'}</small>
       {byDay
-        ? <ByDay week={week} locate={locate} cancelPending={cancelPending} />
-        : week.regions.map((r) => <RegionReview key={r.name} region={r} />)}
+        ? <ByDay week={week} locate={locate} cancelPending={cancelPending} edit={edit} />
+        : week.regions.map((r) => <RegionReview key={r.name} region={r} edit={edit} />)}
     </>
   )
 }

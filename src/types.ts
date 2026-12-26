@@ -58,6 +58,19 @@ export type Strategy = {
   next: string
 }
 
+export type Hypothesis = {
+  text: string
+  origin: '档案推测' | '今日目标' | '我的判断' | '走访计划'
+}
+
+// 只有用户明确确认的下一问可以进入计划。这里没有联系人、原话或触达任务。
+export type NextCheck = {
+  person: string
+  question: string
+  hypothesis: string
+  approach: 'entry' | 'general'
+}
+
 export type MeetingGoal = '了解行业' | '验证产品' | '探讨合作'
 export type MeetingGuide = {
   goal: MeetingGoal
@@ -65,6 +78,7 @@ export type MeetingGuide = {
   followUp: string
   recap: string
   example?: string
+  check?: NextCheck
 }
 
 // 一条见闻无需推算触达、线索或需求证据，体验也只由走访者手动确认。
@@ -90,6 +104,7 @@ export type Visit = Point & (VisitResult | LegacyResult) & {
   district: string
   x: number
   y: number
+  hypothesis?: Hypothesis
   feedback: string
   note: string
   opening: string

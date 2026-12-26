@@ -1,0 +1,74 @@
+.validation-review small { margin-top: 3px; }
+.validation-review button.link { min-height: 38px; font-size: 14px; padding-inline: 0; }
+.check-origin, .check-form, .plan-question, .assumption {
+  line-height: 1.6;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.check-origin, .plan-question {
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: #eff7f2;
+}
+.check-origin p + p, .check-origin details, .check-origin details + p { margin-top: 6px; }
+.check-origin summary { font-size: 13px; cursor: pointer; font-weight: 600; color: var(--green); }
+.check-origin small { display: block; margin: 2px 0 8px; }
+.check-form > small { display: block; margin-top: 8px; }
+.plan-question { margin-bottom: 12px; }
+.plan-question .actions { margin-top: 8px; flex-wrap: wrap; }
+.plan-question button, .form-footer button { min-height: 42px; }
+.assumption, .applied-question { margin: 10px 0; padding: 9px 11px; border-left: 3px solid #69ab92; background: #f6faf8; }
+.assumption { padding-block: 0; color: var(--green); }
+.assumption summary { min-height: 42px; font-size: 13px; flex-wrap: wrap; gap: 5px; }
+.assumption > small { display: block; padding-block: 5px 10px; }
+.applied-question button { text-decoration: underline; }
+.applied-question .row { flex-wrap: wrap; }
+@media (max-width: 480px) {
+  .form-footer .actions { gap: 4px; flex-wrap: wrap; }
+  .form-footer .actions .primary { padding-inline: 13px; }
+}
+
+/* 见闻、统计和核对表单共用同一滚动区域。标题与确认按钮占用自己的高度。 */
+dialog:has(.form-layout) { width: min(555px,94vw); max-height: 95dvh; }
+.modal-inside.form-layout {
+  display: flex;
+  flex-direction: column;
+  padding: 12px 22px 14px;
+  max-height: 95dvh;
+}
+.form-layout > .row:first-child { position: static; padding-block: 0 6px; margin: 0; flex: none; }
+.form-body {
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  margin-inline: -7px;
+  padding: 2px 7px 7px;
+  overflow-wrap: anywhere;
+  scroll-padding-block: 9px;
+}
+.form-body > .sub { font-size: 13px; margin-block: 0 9px; }
+.form-body > .note { padding: 8px 10px; margin-block: 7px; }
+.form-body label { margin: 8px 0 4px; }
+.form-body label > * { margin-top: 4px; }
+.form-body textarea { display: block; }
+.form-body input:not([type=checkbox]), .form-body select, .form-body textarea { padding: 8px 10px; }
+.form-body .check-origin summary { display: flex; justify-content: flex-start; gap: 3px; flex-wrap: wrap; min-height: 32px; }
+.check-origin summary::after { content: '⌄'; font-size: 14px; }
+.check-origin details[open] summary::after { transform: rotate(180deg); }
+.form-footer { flex: none; padding-top: 8px; border-top: 1px solid var(--line); }
+.form-footer > small { display: block; margin-bottom: 6px; max-height: 4.5em; overflow: auto; overflow-wrap: anywhere; }
+.form-footer .full, .form-footer .actions { margin-top: 0; }
+.form-footer .actions { justify-content: space-between; }
+@media (max-width: 640px) {
+  .modal-inside.form-layout { padding: 12px 15px; }
+  .form-body input:not([type=checkbox]), .form-body select, .form-body textarea { font-size: 16px; }
+}
+@media (max-width: 360px) {
+  .form-body .check-origin { padding-inline: 10px; }
+  .form-body .check-origin summary { font-size: 12px; }
+  .check-form textarea { min-height: 94px; }
+}
+@media (max-height: 420px) {
+  .modal-inside.form-layout { max-height: none; }
+  .form-body { overflow: visible; }
+}

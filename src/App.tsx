@@ -26,7 +26,8 @@ import { filterVisits, localDate, visitResult } from './visits'
 import { downloadArchive } from './localData'
 import { useLocal } from './useLocal'
 import { useAmap } from './useAmap'
-import type { ApiConfig, MeetingGoal, Place, Product, Strategy, Visit } from './types'
+import { initialHypothesis, applyQuestion } from './validation'
+import type { ApiConfig, Hypothesis, MeetingGoal, NextCheck, Place, Product, Strategy, Visit } from './types'
 
 type Dialog = 'api' | 'product' | 'compare' | 'match' | 'qianyu' | 'record' | 'practice' | 'simulate' | null
 
@@ -81,10 +82,22 @@ function App() {
   // 推广与调研可能以不同顺序展示同一组候选点。
   const index = candidateIndex(areaCard.micro, selectedSpot)
   const focus = areaCard.micro[index]
-  const guide = useMemo(
-    () => goal ? meetingGuide(place, goal, product, local, focus) : undefined,
-    [place, goal, product, local, focus],
-  )
+  const planSource = daily ? source : place.source
+  const todayPlanKey = planKey(today, productId, planSource)
+  const todayPlan = useMemo(() => readPlan(plans[todayPlanKey], planSource), [plans, todayPlanKey, planSource])
+  // 计划中的问题需要主动启用，换产品、换来源、换日期及重新载入页面均不自动套用。
+  const [activePlan, setActivePlan] = useState('')
+  const applied = product && goal === '验证产品' && activePlan === todayPlanKey && planSource === place.source
+    ? todayPlan.check : undefined
+  const guide = useMemo(() => {
+    if (!goal) return
+    const proposed = meetingGuide(place, goal, product, local, focus)
+    return applied ? applyQuestion(proposed, applied) : proposed
+  }, [place, goal, product, local, focus, applied])
+  const hypothesis: Hypothesis | undefined = applied
+    ? { text: applied.hypothesis, origin: '走访计划' }
+    : goal === '验证产品' || purpose === 'research'
+      ? initialHypothesis(product, place, todayPlan.goal?.question) : undefined
   const card = useMemo(() => meetingAt(place, areaCard, focus), [place, areaCard, focus])
   const ai = !modelOn
     ? '本地推断'
@@ -106,8 +119,6 @@ function App() {
     [visits, today, productId, place.source],
   )
   const here = current.filter((v) => v.placeId === place.id && visitResult(v).purpose === purpose)
-  const planSource = daily ? source : place.source
-  const todayPlanKey = planKey(today, productId, planSource)
   function back() {
     cancelPending()
     setDaily(false)
@@ -133,6 +144,7 @@ function App() {
   }
   // 首查只更新地图，保留当前弹窗、编辑草稿和日报的来源筛选。
   function showPlace(next: Place, spotName: string | null = '') {
+    if (next.source !== place.source) setActivePlan('')
     if (next.city !== place.city || next.source !== place.source || next.district !== district) setDistrict('')
     setPlace(next)
     selectSpot(spotName)
@@ -172,6 +184,30 @@ function App() {
     onSpot: (name) => pickSpot(name, true),
   }, card.micro, customTarget, focus?.name)
   const { connecting, disabled } = mapAvailability(map.status, map.busy, place.source)
+  const applyAt = product && !disabled && place.source === planSource ? (focus?.name ?? place.name) : undefined
+  function carry(check: NextCheck, persist: boolean) {
+    if (!product || today !== localDate()) {
+      setToday(localDate())
+      warn('日期或产品已变更，请重新核对下一问。')
+      return
+    }
+    cancelPending()
+    if (persist) setPlans((previous) => ({
+      ...previous, [todayPlanKey]: { ...readPlan(previous[todayPlanKey], planSource), check },
+    }))
+    if (!applyAt) {
+      warn('问题已放入当前来源的今日计划。切换到对应地图后再用于开口卡。')
+      return
+    }
+    setActivePlan(todayPlanKey)
+    switchGoal('验证产品')
+    back()
+    requestAnimationFrame(() => {
+      const opener = document.querySelector<HTMLElement>('.opener')
+      opener?.focus({ preventScroll: true })
+      opener?.scrollIntoView({ block: 'start' })
+    })
+  }
   const trail = daily && source === place.source ? archive : null
   useEffect(() => {
     if (map.status === 'failed' && place.source === 'amap') {
@@ -244,6 +280,7 @@ function App() {
   }
   function selectProduct(next?: Product) {
     cancelPending()
+    setActivePlan('')
     setProfile({
       ...profile,
       active: next?.id ?? '',
@@ -260,6 +297,7 @@ function App() {
     else back()
   }
   function switchPurpose(next: 'pitch' | 'research') {
+    setActivePlan('')
     if (selectedSpot === '' && api.apiKey && focus) selectSpot(focus.name)
     setGoal(undefined)
     setMode(next)
@@ -267,6 +305,7 @@ function App() {
   }
   function switchGoal(next: MeetingGoal) {
     cancelPending()
+    if (next !== '验证产品') setActivePlan('')
     if (selectedSpot === '' && focus) selectSpot(focus.name)
     setGoal(next)
   }
@@ -293,6 +332,7 @@ function App() {
         return
       }
       choose(selection.place, selection.spotName)
+      if (selection.purpose) setActivePlan('')
       if (selection.purpose === 'conversation') setGoal(target.goal)
       else if (selection.purpose) {
         setMode(selection.purpose)
@@ -356,6 +396,7 @@ function App() {
       ...entry,
     }
     save((prev) => [...prev, v])
+    setActivePlan('')
     setToday(v.date)
     showDaily(true)
   }
@@ -374,7 +415,7 @@ function App() {
   function launch(key: 'record' | 'qianyu' | 'practice' | 'simulate' | 'match') {
     if (key === 'qianyu') setOther(choices.find((p) => p.id !== place.id))
     if (key === 'record' || key === 'practice' || key === 'simulate') {
-      const next = captureRecording(place, productId, card, selectedSpot, purpose, guide)
+      const next = captureRecording(place, productId, card, selectedSpot, purpose, guide, hypothesis)
       if (!next) {
         warn('原候选点已更新，请重新选择走访地点。')
         return
@@ -478,7 +519,9 @@ function App() {
               date={today}
               productName={productName}
               source={planSource}
-              plan={readPlan(plans[todayPlanKey], planSource)}
+              plan={todayPlan}
+              applyAt={applyAt}
+              onUseQuestion={(check) => carry(check, false)}
               visits={daily ? archive : current}
               candidate={!daily && focus ? makeStop(place, focus.name, card.peak, focus) : undefined}
               connecting={connecting}
@@ -487,7 +530,10 @@ function App() {
                 cancelPending()
                 if (!daily && focus) selectSpot(focus.name)
               }}
-              save={(plan) => setPlans((prev) => ({ ...prev, [todayPlanKey]: plan }))}
+              save={(plan) => {
+                if (!plan.check) setActivePlan('')
+                setPlans((prev) => ({ ...prev, [todayPlanKey]: plan }))
+              }}
               locate={locateStop}
               back={back}
             />
@@ -503,6 +549,9 @@ function App() {
               }}
               visits={archive}
               allVisits={visits}
+              applyAt={applyAt}
+              savedCheck={todayPlan.check}
+              carry={(check) => carry(check, true)}
               switchProduct={() => open('product')}
               date={date || today}
               today={today}
@@ -529,6 +578,8 @@ function App() {
               place={place}
               card={card}
               guide={guide}
+              hypothesis={hypothesis}
+              resetQuestion={() => setActivePlan('')}
               ranking={ranking}
               setGoal={switchGoal}
               product={product}
@@ -612,7 +663,7 @@ function App() {
         <Rehearsal
           guide={recording.guide}
           product={product}
-          context={productName + ' · ' + recording.place.name + ' · ' + recording.point.name}
+          context={[productName, ...new Set([recording.place.name, recording.point.name])].join(' · ')}
           research={recording.purpose === 'research'}
           card={recording.card}
           close={close}
@@ -623,6 +674,7 @@ function App() {
       {dialog === 'record' && recording && (
         <Checkin
           guide={recording.guide}
+          hypothesis={recording.hypothesis}
           productName={productName}
           place={recording.place}
           point={recording.point.name}

@@ -11,7 +11,7 @@ import {
   type DailyPlan,
   type PlanStop,
 } from './planning'
-import type { Place, Visit } from './types'
+import type { NextCheck, Place, Visit } from './types'
 
 function GoalForm({
   goal,
@@ -79,6 +79,8 @@ type PlannerProps = {
   productName: string
   source: Place['source']
   plan: DailyPlan
+  applyAt?: string
+  onUseQuestion: (check: NextCheck) => void
   visits: Visit[]
   candidate?: PlanStop
   connecting: boolean
@@ -94,6 +96,8 @@ export function DailyPlanner({
   productName,
   source,
   plan,
+  applyAt,
+  onUseQuestion,
   visits,
   candidate,
   connecting,
@@ -104,7 +108,7 @@ export function DailyPlanner({
   back,
 }: PlannerProps) {
   const [dialog, setDialog] = useState<'goal' | 'plan' | null>(null)
-  const { goal, stops } = plan
+  const { goal, stops, check } = plan
   const { visited, completed } = planProgress(plan, visits)
   const added = candidate && stops.some((stop) => stopKey(stop) === stopKey(candidate))
   const reached = goal && visited.size >= goal.target
@@ -139,7 +143,7 @@ export function DailyPlanner({
         >
           <ListChecks /> 走访计划
           <span className="text-xs tabular-nums">
-            {stops.length ? completed + '/' + stops.length + ' 站' : candidate ? '添加' : '暂无'}
+            {stops.length ? completed + '/' + stops.length + ' 站' : check ? '有待提问' : candidate ? '添加' : '暂无'}
           </span>
         </button>
       </div>
@@ -164,6 +168,21 @@ export function DailyPlanner({
               </b>
               {goal.question && <p>{goal.question}</p>}
             </div>
+          )}
+          {check && (
+            <section className="plan-question">
+              <b>我的下一问 · {check.person}</b>
+              <p>{check.question}</p>
+              <small>待验证 · {check.hypothesis}</small>
+              <div className="actions">
+                <button className="link" onClick={() => save({ ...plan, check: undefined })}>移除问题</button>
+                <button className="primary" disabled={!applyAt} onClick={() => {
+                  close()
+                  onUseQuestion(check)
+                }}>用于开口卡</button>
+              </div>
+              <small>{applyAt ? '当前选点 · ' + applyAt : '请先打开对应来源的地图。'}</small>
+            </section>
           )}
           {candidate && (
             <div className="row my-4">
@@ -219,7 +238,7 @@ export function DailyPlanner({
               </ol>
             </>
           ) : (
-            <small>还没有计划。先在作战卡的「具体去哪里」选一处，再加入计划。</small>
+            <small>{check ? '还没选站点。' : '还没有计划。'}先在作战卡的「具体去哪里」选一处，再加入计划。</small>
           )}
           <button
             className="secondary full"

@@ -44,12 +44,13 @@ export function captureRecording(
   selectedSpot: string | null,
   purpose: VisitResult['purpose'],
   guide?: MeetingGuide,
+  hypothesis?: Visit['hypothesis'],
 ) {
   if (purpose === 'conversation' && !guide) return
   const point = card.micro[candidateIndex(card.micro, selectedSpot)]
   if (selectedSpot && !point) return
   const spotKind: Visit['spotKind'] = point ? 'candidate' : 'center'
-  return { place, productId, card, purpose, point: point ?? place, spotKind, guide }
+  return { place, productId, card, purpose, point: point ?? place, spotKind, guide, hypothesis }
 }
 
 export function restoreSelection(target: Destination, place: Place, micro: MicroSpot[]) {

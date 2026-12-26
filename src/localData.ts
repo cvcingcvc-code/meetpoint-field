@@ -1,4 +1,5 @@
 import type { Product, Visit } from './types'
+import { validHypothesis } from './validation.ts'
 import { readPlan } from './planning.ts'
 
 type Profile = { active: string; custom: Product[] }
@@ -31,6 +32,7 @@ function visit(row: unknown): row is Visit {
   if (row.date !== undefined && typeof row.date !== 'string') return false
   if (row.source !== 'demo' && row.source !== 'amap') return false
   if (![row.lng, row.lat, row.x, row.y].every(Number.isFinite)) return false
+  if (row.hypothesis !== undefined && !validHypothesis(row.hypothesis)) return false
   if (row.purpose === 'conversation')
     return (row.goal === '了解行业' || row.goal === '验证产品' || row.goal === '探讨合作')
       && (row.question === undefined || typeof row.question === 'string')
@@ -45,7 +47,7 @@ function validPlan(value: unknown) {
   const source = value.stops[0]?.source ?? 'demo'
   if (source !== 'demo' && source !== 'amap') return false
   const plan = readPlan(value, source)
-  return (value.goal === undefined || !!plan.goal) && plan.stops.length === value.stops.length
+  return (value.goal === undefined || !!plan.goal) && (value.check === undefined || !!plan.check) && plan.stops.length === value.stops.length
 }
 
 function distinct<T extends { id: string }>(items: T[]) {

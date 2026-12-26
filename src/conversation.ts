@@ -10,13 +10,19 @@ export function dialogueScript(card: Strategy, product?: Product, guide?: Meetin
   const initial = !guide && card.question && opening.endsWith(card.question)
     ? opening.slice(0, -card.question.length) : opening
   const recent = !guide && /最近一/.test(card.question) ? card.question : question
-  const topic = goal === '验证产品' && product ? product.id : goal
+  const topic = guide?.check?.approach === 'entry' ? 'entry' : goal === '验证产品' && product ? product.id : goal
   const scenario = Object.prototype.hasOwnProperty.call(examples, topic) ? examples[topic]
     : product ? business(product).scene : examples['验证产品']
   return { goal, trial, opening, question, scenario, initial, recent }
 }
 
 const examples: Record<string, { issue: string; enough: string; detail: string; follow: string }> = {
+  entry: {
+    issue: '先在表格里填过一次，后来又要在日历里填。',
+    enough: '我们只用一份共享表格，登记一次就够了。',
+    detail: '回访日变了，原来的日历提醒得再改一遍。',
+    follow: '那次改动时，您在哪些地方更新了什么？',
+  },
   了解行业: {
     issue: '那次临时改了计划，我们重新分了工。',
     enough: '我们照着之前的流程做，很顺利。',

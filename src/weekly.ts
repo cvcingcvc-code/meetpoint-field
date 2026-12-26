@@ -1,6 +1,6 @@
 import type { Visit } from './types'
 import { stopKey } from './planning.ts'
-import { filterVisits, localDate, plain, reviewForVisit, summarize, summaryLines, totals, visitLabel, visitPoint } from './visits.ts'
+import { filterVisits, localDate, plain, reviewForVisit, summarize, summaryLines, totals, visitLabel, visitPoint, validationLines } from './visits.ts'
 
 // 以设备本地的自然日为单位。跨夏令时，两个中午可能相差 23 或 25 小时。
 function datesEndingOn(endDate: string) {
@@ -139,6 +139,7 @@ export function buildWeeklyReport(week: WeekSummary): string {
       lines.push(`- ${tag}${item.date} · ${plain(visitPoint(item))} · ${purpose} · ${plain(feedbackText(item))}`)
       if (item.purpose === 'conversation' && item.question) lines.push(`  - 当时的追问　${plain(item.question)}`)
       lines.push('  - 复盘（本地推断）　' + reviewForVisit(item).finding)
+      lines.push(...validationLines(item, region.visits))
     }
     if (action) lines.push('', `**记录的下一步**　${action.date} · ${plain(visitPoint(action))} · ${plain(action.next)}`)
     lines.push('', `**下周建议**　${region.question}`)

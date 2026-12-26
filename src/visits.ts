@@ -1,3 +1,4 @@
+import { evidenceCount, validationFor } from './validation.ts'
 import type { Product, Visit, VisitResult } from './types'
 
 export function localDate(date = new Date()): string {
@@ -114,6 +115,8 @@ export function reviewForVisit(visit: Visit) {
       return insight('场地条件限制了这次走访，产品是否适合仍待核实。', '先确认场地许可，未获准就另约地点。')
     case '场景不符':
       return insight('当前场景与预期不符，先核对谁实际负责这件事。', '另选一个点，约实际经手的人还原一次操作。')
+    case '支持假设':
+      return insight('这次经历支持原假设，不能外推。', '再找一位做法不同的经办人，看看有哪些例外。')
     case '反例':
       return insight('这条反例提醒我们，原来的猜想可能只在特定条件下成立。',
         '写下反例成立的条件。下次找做法不同的人，就同一步骤再问一次。')
@@ -249,6 +252,18 @@ export function summaryLines(counts: ReturnType<typeof totals>) {
   return lines
 }
 
+export function validationLines(item: Visit, scope: Visit[]) {
+  const result = validationFor(item, scope)
+  const lines = item.hypothesis ? [`  - 原假设（${item.hypothesis.origin}）　${plain(item.hypothesis.text)}`] : []
+  if (result) {
+    lines.push(`  - 同选点核对　${evidenceCount(result)}。${result.finding}`,
+      `  - 仍待验证　${plain(result.unknown)}`,
+      `  - 本地建议　可请教${plain(result.check.person)}。下一问　${plain(result.check.question)}`,
+      `  - 另行征得同意后　${plain(result.experiment)}`)
+  }
+  return lines
+}
+
 // 调用方先使用 filterVisits 选取同日、同产品、同来源的数据。
 export function buildReport(visits: Visit[]): string {
   if (!visits.length) return '暂无走访记录。'
@@ -280,6 +295,7 @@ export function buildReport(visits: Visit[]): string {
       if (item.next.trim()) lines.push(`  - ${nextLabel(item)}　${plain(item.next)}`)
       const review = reviewForVisit(item)
       lines.push('  - 复盘（本地推断）　' + review.finding + ' ' + review.action)
+      lines.push(...validationLines(item, region.visits))
     }
     lines.push('', `**明日建议**　${plain(region.suggestion)}`)
   }

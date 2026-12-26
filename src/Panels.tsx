@@ -24,7 +24,9 @@ import type { recommendPlaces } from './recommend'
 import { buildReport, nextLabel, otherVisits, researchMetrics, reviewForVisit, summarize, summaryLines, visitLabel, visitMetrics } from './visits'
 import { summarizeWeek, buildWeeklyReport } from './weekly'
 import { Weekly } from './WeeklyPanel'
-import type { MeetingGoal, MeetingGuide, Place, Product, Strategy, Visit } from './types'
+import { canReview, validationFor } from './validation'
+import { ValidationReview, CheckDialog } from './ValidationReview'
+import type { MeetingGoal, MeetingGuide, NextCheck, Place, Product, Strategy, Visit } from './types'
 
 type PlanProps = {
   place: Place
@@ -32,6 +34,8 @@ type PlanProps = {
   card: Strategy
   product?: Product
   guide?: MeetingGuide
+  hypothesis?: Visit['hypothesis']
+  resetQuestion: () => void
   setGoal: (goal: MeetingGoal) => void
   changeProduct: () => void
   index: number
@@ -50,6 +54,8 @@ export function Plan({
   card,
   product,
   guide,
+  hypothesis,
+  resetQuestion,
   setGoal,
   changeProduct,
   index,
@@ -176,6 +182,13 @@ export function Plan({
             <div className="risk"><ShieldCheck /><span>{card.risk}</span></div>
           </div>
         </div>
+        {hypothesis && (
+          <details className="assumption" key={hypothesis.origin + hypothesis.text}>
+            <summary><b>出发前自查</b><span>原假设 · {hypothesis.origin} <ChevronDown /></span></summary>
+            <div>{hypothesis.text}</div>
+            <small>这是待验证的判断。提问时先听经历，避免暗示答案。</small>
+          </details>
+        )}
         <section className="opener" tabIndex={-1} aria-label="怎么开口">
           <div className="row">
             <h3><MessageCircle /> 怎么开口</h3>
@@ -196,6 +209,15 @@ export function Plan({
               </button>
             ))}
           </div>
+          {guide?.check && (
+            <div className="applied-question">
+              <div className="row">
+                <b>我的下一问</b>
+                <button className="link" onClick={resetQuestion}>恢复原提词</button>
+              </div>
+              <div>可请教{guide.check.person}</div>
+            </div>
+          )}
           {guide ? (
             <>
               <small>一句开场</small>
@@ -366,6 +388,9 @@ type DailyProps = {
   viewGroup: (product: Product | undefined, source: Visit['source']) => void
   visits: Visit[]
   allVisits: Visit[]
+  applyAt?: string
+  savedCheck?: NextCheck
+  carry: (check: NextCheck) => void
   switchProduct: () => void
   source: Place['source']
   changeSource: (source: Place['source']) => void
@@ -377,8 +402,11 @@ type DailyProps = {
   cancelPending: () => void
   back: () => void
 }
-function Debrief({ visit, locate }: { visit: Visit; locate: (visit: Visit) => void }) {
+type DebriefProps = Pick<DailyProps, 'locate' | 'visits'> & { edit: (visit: Visit) => void }
+function Debrief({ visits, locate, edit }: DebriefProps) {
+  const visit = visits[visits.length - 1]
   const review = reviewForVisit(visit)
+  const result = validationFor(visit, visits)
   const follow = visit.feedback !== '明确拒绝' && visit.feedback !== '当下没空'
   return (
     <section className="visit-review" aria-label="最近一次复盘">
@@ -389,10 +417,12 @@ function Debrief({ visit, locate }: { visit: Visit; locate: (visit: Visit) => vo
       <small>{visit.time.slice(0, 5)} · {visit.spotName} <span>· {visitLabel(visit)}</span> <span>· {visit.feedback}</span></small>
       {visit.note && <p className="field-fact"><b>现场记录</b> {visit.note}</p>}
       {follow && visit.next && <p className="field-next"><b>我的下一步</b> {visit.next}</p>}
-      <div className="local-review">
-        <p><b>本地推断</b> {review.finding}</p>
-        <p><b>建议</b> {review.action}</p>
-      </div>
+      {result ? <ValidationReview visit={visit} result={result} edit={() => edit(visit)} /> : (
+        <div className="local-review">
+          <p><b>本地推断</b> {review.finding}</p>
+          <p><b>建议</b> {review.action}</p>
+        </div>
+      )}
     </section>
   )
 }
@@ -403,6 +433,9 @@ export function Daily({
   viewGroup,
   visits,
   allVisits,
+  applyAt,
+  savedCheck,
+  carry,
   switchProduct,
   source,
   changeSource,
@@ -416,6 +449,11 @@ export function Daily({
 }: DailyProps) {
   const [preview, set] = useState(false)
   const [weekly, setWeekly] = useState(false)
+  const [target, setTarget] = useState<Visit>()
+  const edit = (visit: Visit) => {
+    cancelPending()
+    setTarget(visit)
+  }
   const productId = product?.id ?? ''
   const productName = product?.name ?? '不带产品'
   const week = useMemo(
@@ -423,6 +461,7 @@ export function Daily({
     [weekly, allVisits, date, productId, source],
   )
   const metrics = week ?? summarize(visits)
+  const result = target && validationFor(target, week?.visits ?? visits)
   const count = week ? week.visits.length : visits.length
   const others = week ? [] : otherVisits(allVisits, date, productId, source, products)
   const report = preview ? week ? buildWeeklyReport(week) : buildReport(visits) : ''
@@ -519,9 +558,9 @@ export function Daily({
             )}
             {metrics.research.visits > 0 && <p className="note">{researchMetrics(metrics.research)}</p>}
             {metrics.conversations > 0 && <small>现场见闻 {metrics.conversations} 条 · 单独记录</small>}
-            {!week && visits.length > 0 && <Debrief visit={visits[visits.length - 1]} locate={locate} />}
+            {!week && visits.length > 0 && <Debrief visits={visits} locate={locate} edit={edit} />}
             {week ? (
-              <Weekly key={JSON.stringify([productId, source, date])} week={week} locate={locate} cancelPending={cancelPending} />
+              <Weekly key={JSON.stringify([productId, source, date])} week={week} locate={locate} cancelPending={cancelPending} edit={edit} />
             ) : metrics.regions.map((r) => (
               <section className="region" key={r.name}>
                 <div className="row">
@@ -558,6 +597,8 @@ export function Daily({
                       {v.note && ' · ' + v.note}
                     </p>
                     {v.next && <p>{nextLabel(v)} · {v.next}</p>}
+                    {v !== visits[visits.length - 1] && canReview(v) &&
+                      <button className="link" onClick={() => edit(v)}>核对这条记录的下一问</button>}
                   </article>
                 ))}
                 {(r.visits.length > 1 || r.visits[0] !== visits[visits.length - 1]) &&
@@ -585,6 +626,8 @@ export function Daily({
           </button>
         </div>
       )}
+      {target && result && <CheckDialog visit={target} result={result} weekly={weekly} applyAt={applyAt}
+        savedCheck={savedCheck} close={() => setTarget(undefined)} carry={carry} />}
       {preview && (
         <Modal title={title} subtitle="分享前请核对现场反馈，隐去个人及公司身份信息。" close={() => set(false)}>
           <div className="actions">
