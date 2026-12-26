@@ -27,6 +27,7 @@ import { downloadArchive } from './localData'
 import { useLocal } from './useLocal'
 import { useAmap } from './useAmap'
 import { initialHypothesis, applyQuestion } from './validation'
+import { workKind } from './business'
 import type { ApiConfig, Hypothesis, MeetingGoal, NextCheck, Place, Product, Strategy, Visit } from './types'
 
 type Dialog = 'api' | 'product' | 'compare' | 'match' | 'qianyu' | 'record' | 'practice' | 'simulate' | null
@@ -381,6 +382,7 @@ function App() {
       time: now.toTimeString().slice(0, 8),
       productId,
       productName: product?.name ?? '',
+      workKind: product ? workKind(product) : undefined,
       source: place.source,
       placeId: place.id,
       areaName: place.name,

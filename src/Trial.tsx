@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { Check, Clock, Volume2 } from 'lucide-react'
+import { trialTask } from './business'
 import type { Product } from './types'
 
 function FollowUp({ hub }: { hub: boolean }) {
@@ -80,6 +81,30 @@ function Learning({ hub }: { hub: boolean }) {
   )
 }
 
+function WorkTrial({ task }: { task: 'inventory' | 'onboarding' }) {
+  const [picked, pick] = useState<number>()
+  const inventory = task === 'inventory'
+  const choices = inventory ? [
+    ['货架 A', '账面 8 · 实盘 8', '账实相符。看看另一排货架。'],
+    ['货架 B', '账面 9 · 实盘 7', '比账面少 2 件。先标记复点，核对后再决定是否调整库存。'],
+  ] : [
+    ['直接结单', '按原计划完成', '还缺少处理结果。带教时可以请新人说说先查什么。'],
+    ['先核对资料', '查看处理记录', '核实处理结果，再决定是否结单。现场通常由谁确认？'],
+  ]
+  return (
+    <div className="work-trial">
+      <b>{inventory ? '交班前，哪一排需要复点？' : '新人的工单没有处理结果，下一步怎么做？'}</b>
+      <div className="sample-words">
+        {choices.map(([label, hint], i) =>
+          <button key={label} aria-pressed={picked === i} onClick={() => pick(i)}>
+            <b>{label}</b><small>{hint}</small>
+          </button>)}
+      </div>
+      <div role="status">{picked == null ? '点选一种做法，随时可以更改。' : choices[picked][2]}</div>
+    </div>
+  )
+}
+
 export function Trial({ product, example, simulated = false, stop }: {
   product: Product; example: string; simulated?: boolean; stop: () => void
 }) {
@@ -104,10 +129,11 @@ export function Trial({ product, example, simulated = false, stop }: {
     }
   }, [until])
 
-  // 模型或自定义动作仅作现场引导。内置交互必须与当前展示的示例一致。
+  // 内置交互必须与当前展示的示例一致。自建档案仅提供明确标注的情境练习。
   const flow = product.id === 'flowpilot' && /小[林陈]周五回访/.test(example)
   const voice = product.id === 'voicebox' && /今天试试语音整理|欢迎参加周末/.test(example)
   const study = product.id === 'studybuddy' && /虚构会议记录|比例换算/.test(example)
+  const work = trialTask(product, example)
   return (
     <div className="trial-box" ref={root} tabIndex={-1}>
       <div className="row">
@@ -115,12 +141,14 @@ export function Trial({ product, example, simulated = false, stop }: {
         <span role="timer"><Clock />{left} 秒</span>
       </div>
       <progress aria-label="剩余时间" max={30} value={left} />
-      <small>{flow || voice || study ? '本地交互样例' : '现场演示指引，请使用自己的产品'} · 只用虚构资料</small>
+      <small>{flow || voice || study ? '本地交互样例'
+        : work ? '本地情境练习，未连接实际产品' : '现场演示指引，请使用自己的产品'} · 只用虚构资料</small>
       <p>{example}</p>
       {flow && <FollowUp hub={example.includes('小林')} />}
       {voice && <ReadAloud hub={example.includes('今天试试')} />}
       {study && <Learning hub={example.includes('虚构会议记录')} />}
-      <button className="link" onClick={stop}>{simulated ? '结束模拟体验' : '结束体验'}</button>
+      {work && <WorkTrial task={work} />}
+      {simulated && <button className="link" onClick={stop}>结束模拟体验</button>}
     </div>
   )
 }

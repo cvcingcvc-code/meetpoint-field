@@ -553,7 +553,15 @@ export function Rehearsal({
   ]
   return (
     <Modal title={trial === 'active' ? '一起试试看' : '见面提词卡'} close={close}
-      subtitle={trial === 'active' ? '可以随时结束。不会保存试用操作。' : context + (guide ? ' · ' + guide.goal : '')}>
+      subtitle={trial === 'active' ? '可以随时结束。不会保存试用操作。' : context + (guide ? ' · ' + guide.goal : '')}
+      footer={(
+        <div className="actions field-cue-controls">
+          {trial === 'active'
+            ? <button className="secondary" onClick={() => set('done')}>结束体验</button>
+            : <CopyText value={prompts.map(([, body]) => body).join('\n')} label="复制全稿" />}
+          <button className="primary" onClick={record}>{guide ? '记下见闻' : '记录见面'}</button>
+        </div>
+      )}>
       {trial !== 'active' && <div className="row rehearsal-top">
         <small>现在不方便，可以改天再聊。</small>
         <button className="link" onClick={simulate}>先预演</button>
@@ -584,12 +592,6 @@ export function Rehearsal({
           )}
         </div>
       )}
-      <div className="actions">
-        {trial !== 'active' && <CopyText value={prompts.map(([, body]) => body).join('\n')} label="复制全稿" />}
-        <button className="primary" onClick={record}>
-          {guide ? '记下见闻' : '记录见面'}
-        </button>
-      </div>
     </Modal>
   )
 }

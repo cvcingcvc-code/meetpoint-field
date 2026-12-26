@@ -35,6 +35,8 @@ function visit(row: unknown): row is Visit {
   if (typeof row.lat !== 'number' || Math.abs(row.lat) > 90 ||
     typeof row.lng !== 'number' || Math.abs(row.lng) > 180) return false
   if (row.hypothesis !== undefined && !validHypothesis(row.hypothesis)) return false
+  if (row.workKind !== undefined && (typeof row.workKind !== 'string' ||
+      !['inventory', 'onboarding', 'followup', 'creation'].includes(row.workKind))) return false
   if (row.purpose === 'conversation')
     return (row.goal === '了解行业' || row.goal === '验证产品' || row.goal === '探讨合作')
       && (row.question === undefined || typeof row.question === 'string')

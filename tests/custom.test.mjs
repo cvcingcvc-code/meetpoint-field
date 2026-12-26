@@ -83,3 +83,19 @@ test('信息不足或档案里写入营销指令时，保留中性问题，不�
   assert.match(guide.followUp,/最近一次/)
   assert.doesNotMatch([guide.opening,guide.followUp,guide.example,card.demo,card.question].join(''),/保证|扫码|加微信|真实名单|13800000000/)
 })
+
+test('体验只在档案动作与本地虚构情境一致时启用，陌生行业和模型改写不能冒充自建产品',async()=>{
+  const { workKind, trialTask }=await import('../src/business.ts')
+  for(const [i,kind] of ['inventory','onboarding','followup','creation',undefined].entries()){
+    const p=cases[i].product
+    assert.equal(workKind(p),kind)
+    const demo=buildStrategy(hub,p).demo
+    assert.equal(trialTask(p,demo),i<2 ? kind : undefined)
+    assert.equal(trialTask(p,'模型示例，请对方体验别的任务。'),undefined)
+  }
+  assert.equal(workKind(products[0]),undefined)
+  const different={...cases[0].product,hook:'导出慢销商品月报'}
+  assert.equal(trialTask(different,buildStrategy(hub,different).demo),undefined)
+  const bad={...cases[0].product,hook:'扫码上传真实库存盘点单'}
+  assert.equal(trialTask(bad,buildStrategy(hub,bad).demo),undefined)
+})

@@ -30,10 +30,18 @@ export function canReview(visit: Visit) {
 }
 
 type Proposal = { check: NextCheck; unknown: string; experiment: string }
+// 只在有明确多次操作线索时才建议核对录入场景。否定或含混的表述回到一般交接问题。
+function mentionsReentry(note: string) {
+  const repeats = /(?:重复|反复|多处|两边|多次|好几次).{0,7}(?:录入|填写|登记|输入|填表)|重填|多填|再填|再输|重输|重录|录入.{0,4}(?:两次|两遍|多次)/
+  const clauses = note.split(/[。！？；，,\n]/).filter(part => repeats.test(part))
+  return !!clauses.length && !clauses.some(part =>
+    /没有|没再|无须|无需|不用|不必|不再|不需|从未|避免|消除|解决了|不涉及|没遇到|不存在|不是|并非|否认/.test(part))
+}
+
 function nextStep(visit: Visit): Proposal {
   // 文本线索仅在使用者已标为反例后选择“要再问的环节”。绝不从文字推断立场或同意。
-  if (visit.productId === 'flowpilot' && visit.feedback === '反例' &&
-    /录入|重填|多填|再填|再输|重输|抄写|手抄|重复登记/.test(visit.note)) {
+  if ((visit.productId === 'flowpilot' || visit.workKind === 'followup') &&
+    visit.feedback === '反例' && mentionsReentry(visit.note)) {
     return {
       check: {
         person: '实际负责录入客户信息的业务同事',
@@ -49,7 +57,22 @@ function nextStep(visit: Visit): Proposal {
     check: { person, question, hypothesis: visit.hypothesis?.text ?? unknown, approach: 'general' },
     unknown, experiment,
   })
-  if (visit.productId === 'flowpilot')
+  if (visit.workKind === 'inventory')
+    return general('另一位负责交班复点的门店同事',
+      '最近一次盘点交班时，接班人怎么知道哪些货架已经核对过？',
+      '一次清点就能对上时，是怎样分工和留记录的？',
+      '用两行虚构库存，请对方挑出需要复点的货架，讲讲交班时会留什么。')
+  if (visit.workKind === 'onboarding')
+    return general('另一位负责新人上岗的带教同事',
+      '最近一次让新人独立上岗前，您观察到了哪一次实际操作？',
+      '看过材料和能够独立完成任务之间，还需要怎样的练习？',
+      '给一张信息不全的虚构工单，请对方指出新人可以独立做哪一步。')
+  if (visit.workKind === 'creation')
+    return general('负责改稿或定稿的内容同事',
+      '上次一份文案从初稿到定稿，谁改了哪一处，为什么？',
+      '修改源于制作、审核，还是发布渠道发生了变化？',
+      '拿一句虚构文案，请对方改一个词，再对照原稿说说是否需要重新审核。')
+  if (visit.productId === 'flowpilot' || visit.workKind === 'followup')
     return general('另一位负责客户交接的业务同事',
       '最近一次变更回访安排时，您和接手人分别做了什么？',
       '在什么条件下，原有分工就足以避免遗漏？',
@@ -68,14 +91,14 @@ function nextStep(visit: Visit): Proposal {
     '用虚构资料演练一个步骤，再请对方与现有做法对照。')
 }
 
-// 上层先限定所选日期或周，再严格限定同产品、来源、选点、相同假设。
+// 上层先限定所选日期或周，再严格限定同产品、任务、来源、选点、相同假设。
 // 每条有事实记录的手记最多算一次，绝不按体验数、意向或调研条数倍增。
 export function validationFor(visit: Visit, scope: Visit[]) {
   if (!canReview(visit)) return
   const text = visit.hypothesis?.text.trim()
   const evidence = new Map<string, Visit>()
   for (const row of scope) {
-    if (row.productId !== visit.productId || row.source !== visit.source ||
+    if (row.productId !== visit.productId || row.source !== visit.source || row.workKind !== visit.workKind ||
         row.placeId !== visit.placeId || !canReview(row)) continue
     if (text ? row.hypothesis?.text.trim() === text : row.id === visit.id)
       evidence.set(row.id, row)

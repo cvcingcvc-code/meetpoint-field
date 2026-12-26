@@ -51,7 +51,7 @@ export function CheckDialog({ visit, result, weekly, applyAt, savedCheck, close,
           <summary>{weekly ? '近七天' : '当日'} · {evidenceCount(result)}</summary>
           {visit.hypothesis && <p><b>原假设 · {visit.hypothesis.origin}</b>　{visit.hypothesis.text}</p>}
           <p><b>现场记录 · {visit.feedback}</b>　{visit.note}</p>
-          <small>只计同产品、同来源、同选点和相同假设的匿名手记。按手动标签分类，一条只算一次。不能代表整个市场。</small>
+          <small>只计同产品、同任务类型、同来源、同选点和相同假设的匿名手记。按手动标签分类，一条只算一次。不能代表整个市场。</small>
           {[...support, ...against].filter(item => item.id !== visit.id).map((item) =>
             <p key={item.id}><b>{item.feedback}</b> · {item.date.slice(5)} {item.time.slice(0, 5)} · {item.spotName}　{item.note}</p>)}
         </details>

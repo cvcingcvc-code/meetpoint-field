@@ -10,7 +10,7 @@ const profiles = [
 ;(async()=>{
   const browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH||'/usr/bin/chromium',args:['--disable-webgl']})
   try {
-    for(const [width,height] of [[1280,720],[375,812]]){
+    for(const [width,height] of [[1280,720],[375,812],[320,568]]){
       const mobile=width<600
       const p=await browser.newPage({viewport:{width,height},locale:'zh-CN',isMobile:mobile,hasTouch:mobile})
       const errors=[]
@@ -56,9 +56,32 @@ const profiles = [
         })
         assert.ok(bounds>=5, '提词卡保存按钮被截断，底部留白 ' + bounds)
         await shot(index?'training':'inventory')
+        assert.equal(await modal.locator('.work-trial').count(),0)
         await tap('对方已同意，开始 30 秒体验',modal)
         assert.ok((await modal.innerText()).includes(profile[4]))
+        const exercise=modal.locator('.work-trial')
+        assert.equal(await exercise.count(),1)
+        assert.match(await modal.innerText(),/本地情境练习.*虚构/)
+        if(index) {
+          await tap(/直接结单/,exercise)
+          assert.match(await exercise.innerText(),/信息.*不全|缺少/)
+          await tap(/先核对资料/,exercise)
+          assert.match(await exercise.innerText(),/核实.*再/)
+        } else {
+          await tap(/货架 A/,exercise)
+          assert.match(await exercise.innerText(),/相符/)
+          await tap(/货架 B/,exercise)
+          assert.match(await exercise.innerText(),/少 2 件.*复点/)
+        }
+        const stop=button('结束体验',modal)
+        assert.ok(await stop.evaluate(btn=>{
+          const rect=btn.getBoundingClientRect()
+          return rect.bottom <= window.innerHeight &&
+            btn.contains(document.elementFromPoint(rect.left + rect.width/2,rect.top + rect.height/2))
+        }), '结束体验应始终可操作')
+        await shot(index?'training-trial':'inventory-trial')
         await tap('结束体验',modal)
+        assert.equal(await modal.locator('.work-trial').count(),0)
         await tap('关闭',modal)
         await p.reload()
         await p.getByRole('heading',{name:'模速空间',exact:true}).waitFor()
@@ -78,8 +101,28 @@ const profiles = [
       assert.equal(await p.locator('.recommend-list button b').first().innerText(),'梦想小镇')
       assert.equal(await p.locator('h1').innerText(),'湖滨商圈')
       assert.equal(await p.evaluate(()=>JSON.parse(localStorage.getItem('field.visits')).length),0)
+      // 上面的预演和虚构操作都不产生足迹。再主动录入一条标明来源的匿名测试反馈。
+      await tap('上海')
+      await tap('怎么开口')
+      await tap('验证产品')
+      await tap('记下见闻')
+      await modal.locator('select').selectOption('反例')
+      await modal.locator('textarea').first().fill('合成测试记录，导师只看了一次实际操作。')
+      await tap('保存到今日足迹',modal)
+      const check=p.locator('.validation-review').first()
+      assert.match(await check.innerText(),/下一问.*上岗|下一问.*新人/)
+      const [saved]=await p.evaluate(()=>JSON.parse(localStorage.getItem('field.visits')))
+      assert.equal(saved.workKind,'onboarding')
+      assert.equal(saved.tried, undefined)
+      await tap('核对下一问',check)
+      assert.match(await modal.getByLabel('下次请教谁').inputValue(),/带教|上岗/)
+      assert.match(await modal.innerText(),/虚构.*新人/)
+      await tap('带回开口卡',modal)
+      assert.match(await p.locator('.opener').innerText(),/上岗|新人/)
+      assert.doesNotMatch(await p.locator('.opener').innerText(),/合成测试记录|导师只看了一次/)
+      assert.equal(await p.locator('.trial-box').count(),0)
       assert.deepEqual(errors,[])
-      console.log(width, 'custom inventory & onboarding, 3 goals, consent, profiles after reload, recommendation by role OK')
+      console.log(width, 'custom inventory & onboarding, 3 goals, consent, profiles after reload, recommendation by role, two local exercises, training counterexample and next question OK')
       await p.close()
     }
   } finally {await browser.close()}

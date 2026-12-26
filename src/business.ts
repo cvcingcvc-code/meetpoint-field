@@ -1,10 +1,11 @@
-import type { MeetingGoal, Product } from './types'
+import type { MeetingGoal, Product, WorkKind } from './types'
 import type { Scene } from './composition.ts'
 
 // 从业务字段找要请教的活动，绝不把痛点陈述当作受访者的答案。
 // 顺序按用途、名称、操作、痛点、角色逐项尝试，避免“培训店员盘点”只因角色是店员而被归错。
 type Example = { issue: string; enough: string; detail: string; follow: string }
 type Activity = {
+  kind?: WorkKind
   topic: string
   recent: string
   context: string
@@ -14,6 +15,7 @@ type Activity = {
   scene: Example
 }
 const inventory: Activity = {
+  kind: 'inventory',
   topic: '门店盘点',
   recent: '最近一次盘点，您是怎么核对货架数量和账面库存的？',
   context: '最近一次门店盘点，从清点到交班都经过了哪些人？',
@@ -28,6 +30,7 @@ const inventory: Activity = {
   },
 }
 const onboarding: Activity = {
+  kind: 'onboarding',
   topic: '新员工培训',
   recent: '最近一次带新人上岗，您怎么判断哪件事可以让新人独立做了？',
   context: '最近一次安排入职培训，从第一天到独立上岗经历了哪些步骤？',
@@ -42,6 +45,7 @@ const onboarding: Activity = {
   },
 }
 const followup: Activity = {
+  kind: 'followup',
   topic: '客户跟进',
   recent: '最近一次和客户聊完，您是怎么安排下一次联系的？',
   context: '最近一次客户回访，从接到任务到回填结果，您经历了哪些步骤？',
@@ -56,6 +60,7 @@ const followup: Activity = {
   },
 }
 const creation: Activity = {
+  kind: 'creation',
   topic: '内容创作',
   recent: '最近一次做内容，从第一稿到发布，您改了哪些地方？',
   context: '最近一次发布内容时，选题、制作和审核各是怎么做的？',
@@ -136,4 +141,20 @@ export function customDemo(product: Product) {
   return !hook || privateOrSales.test(hook)
     ? '只用虚构资料演示一个操作，请对方核对结果。'
     : `只用虚构样例演示“${hook}”，请对方核对一步结果。`
+}
+
+export function workKind(product: Product) {
+  if (['flowpilot','voicebox','studybuddy'].includes(product.id)) return
+  return business(product).kind
+}
+
+// 两个演练只复现档案写明的操作。其他用途、敏感动作和模型改写仍由使用者自行演示。
+export function trialTask(product: Product, example: string) {
+  const kind = workKind(product)
+  const action = product.hook?.trim()
+  if (!kind || !action || privateOrSales.test(action) || example !== customDemo(product)) return
+  if (kind === 'inventory' && /核对|对照|盘点|比对|复点|清点/.test(action) && /货架|库存|商品|盘点/.test(action))
+    return kind
+  if (kind === 'onboarding' && /入职任务|试做.*(入职|工单)|新人.*(工单|任务)/.test(action))
+    return kind
 }

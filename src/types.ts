@@ -72,6 +72,7 @@ export type NextCheck = {
 }
 
 export type MeetingGoal = '了解行业' | '验证产品' | '探讨合作'
+export type WorkKind = 'inventory' | 'onboarding' | 'followup' | 'creation'
 export type MeetingGuide = {
   goal: MeetingGoal
   opening: string
@@ -105,6 +106,8 @@ export type Visit = Point & (VisitResult | LegacyResult) & {
   x: number
   y: number
   hypothesis?: Hypothesis
+  // 仅保留当时对应的任务类别，不复制产品档案或练习内容。旧足迹可以没有此字段。
+  workKind?: WorkKind
   feedback: string
   note: string
   opening: string

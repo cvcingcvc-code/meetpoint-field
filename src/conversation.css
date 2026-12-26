@@ -80,6 +80,16 @@
   font-size: 14px;
 }
 .sample-words button[aria-pressed=true] { color: white; background: var(--green); }
+.work-trial { margin-top: 10px; font-size: 14px; }
+.work-trial .sample-words button {
+  display: grid;
+  flex: 1 1 0;
+  gap: 2px;
+  padding: 10px 3px;
+  white-space: normal;
+}
+.work-trial button small { font-size: 12px; color: inherit; }
+.work-trial [role=status] { font-size: 13px; line-height: 1.55; }
 .simulation > .row { margin-bottom: 16px; }
 .simulation > .row > b {
   display: inline-flex;
@@ -142,6 +152,13 @@
   dialog:has(.cue) { width: min(560px,94vw); max-height: 94dvh; }
   .modal-inside:has(.cue) { padding-block: 16px 18px; }
   .modal-inside:has(.cue) .cue { padding: 10px 14px; margin-block: 7px; }
-  .modal-inside:has(.cue) .actions { margin-top: 12px; }
   .modal-inside:has(.cue) .trial-reveal { margin-top: 10px; }
+}
+.field-cue-controls:has(.manual) { flex-wrap: wrap; }
+.field-cue-controls .manual { order: 3; max-height: 64px; margin: 0; flex-basis: 100%; }
+.form-body .rehearsal-top { margin-top: -4px; }
+@media (max-height: 670px) {
+  .form-body .cue { padding: 9px 11px; margin-block: 7px; }
+  .form-body .cue p { font-size: 16px; line-height: 1.55; }
+  .form-body .trial-reveal { margin-block: 9px 3px; }
 }

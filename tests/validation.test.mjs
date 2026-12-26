@@ -127,3 +127,40 @@ test('日报与近七天按窗口统计，假设和下一问按文本导出，�
     assert.doesNotMatch(result,/\n# 标题|\[地址\]\(|不要混入|推广触达|线索率/)
   }
 })
+
+test('自建产品复盘沿用当时的任务类型，盘点、带教、客户交接和内容改稿各有对应的下一问',()=>{
+  const examples=[
+    ['inventory',/盘点|复点|库存|货架/],['onboarding',/上岗|带教|新员工|新人/],
+    ['followup',/回访|接手|客户/],['creation',/口播|定稿|改稿|文案/],
+  ]
+  const visits=examples.map(([workKind],i)=>({...item,id:String(i),productId:'same-product',workKind,
+    feedback:'反例',note:'测试手记，不得把这段原声传给新提词。'}))
+  for(const [i,[,match]] of examples.entries()) {
+    const v=visits[i]
+    const r=validationFor(v,visits)
+    assert.equal(r.valid,1)
+    assert.match(r.check.person,match)
+    assert.match(r.check.question,match)
+    assert.match(r.check.question,/最近一次|上次/)
+    assert.match(r.experiment,match)
+    assert.doesNotMatch(JSON.stringify(r.check),/测试手记|新提词/)
+    const snap=readArchive('field.visits',[],()=>JSON.stringify([v]))
+    assert.equal(snap.protected,false)
+    assert.equal(snap.value[0].workKind,v.workKind)
+  }
+  const old={...item,productId:'same-product',id:'old'}
+  assert.match(validationFor(old,[old]).check.question,/同类任务/)
+  const broken=readArchive('field.visits',[],()=>JSON.stringify([...visits,{...old,workKind:{}}]))
+  assert.equal(broken.protected,true)
+  assert.equal(broken.value.length,4)
+})
+
+test('反例明确否认重复录入或只提及一般登记时，不把重复录入当作下个假设',()=>{
+  for(const note of ['没有重复录入，录入一次就能同步。','无需在不同工具重填。','这次录入很快，慢在等审批。','一次录入就好，不必再填。','麻烦的并非重复录入，是等审批。','不是多处重复登记。','重复录入的问题已经解决了。']) {
+    const v={...item,note}
+    const result=validationFor(v,[v])
+    assert.equal(result.against.length,1)
+    assert.equal(result.check.approach,'general')
+    assert.doesNotMatch(result.check.hypothesis,/重复录入/)
+  }
+})
