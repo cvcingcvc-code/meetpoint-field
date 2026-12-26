@@ -51,6 +51,7 @@ npm run preview -- --port 3000 --strictPort
 
 ## 项目资料
 
+- [上海模速空间 MVP 规划、走访示例与三分钟演示](docs/SHANGHAI_MVP.md)
 - [今日目标、走访计划与同站多次打卡](docs/DAILY_PLAN.md)
 - [作品方案及演示数据口径](docs/方案.md)
 - [写字楼预约、调研问题与公司汇报](docs/FIELD.md)

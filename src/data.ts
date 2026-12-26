@@ -1,5 +1,5 @@
 import type { ApiConfig, Place, Product, RawPoi } from './types'
-import { classify } from './spatial'
+import { classify } from './spatial.ts'
 
 export const products: Product[] = [
   {
@@ -82,6 +82,10 @@ export const places = [
     社区: ['街道志愿服务站', '社区活动中心', '邻里服务驿站'],
     生活服务: ['社区便利店', '生活超市'],
     咖啡: ['河畔咖啡'],
+  }),
+  sample('sh-mosu', '模速空间', '上海', '徐汇区', 'AI 创业社区', 28, 73, {
+    办公: ['场外公共会面区', '创业团队会客区', '共享办公接待处', '产品演示区', '企业服务台'],
+    咖啡: ['街角咖啡店', '沿街茶室'],
   }),
   sample('sh-tech', '张江科学城', '上海', '浦东新区', '科技园区', 33, 41, {
     办公: ['科创企业中心', '张江商务楼', '创业服务站', '共享办公区'],

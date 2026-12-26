@@ -124,6 +124,46 @@ const roles = {
   待核实: ['', '', ''],
 }
 
+// 仅调整有办公样本支撑的会面建议。真实选点始终沿用本次查询的点位、距离与评分。
+function isModelHub(place: Place, scene: Scene) {
+  return (
+    scene === '办公' &&
+    /^上海市?$/.test(place.city) &&
+    place.district === '徐汇区' &&
+    place.name.includes('模速空间')
+  )
+}
+
+function teamVisit(product: Product) {
+  if (product.id === 'flowpilot')
+    return {
+      role: '负责试用跟进的 AI 创业团队成员',
+      question: '产品演示结束后，团队怎么决定由谁联系想试用的人？',
+      demo: '输入虚构记录“小林周五给试用团队发接入指南”，请对方核对负责人、期限和下一步。',
+      next: '愿意下次带一条脱敏的试用记录，看看清单能不能直接交给同事吗？',
+      subject: '最近一次演示完产品，您和试用方接着做了什么？',
+      probe: '后来还有谁参与？当时大家怎么知道下一步要做什么？',
+    }
+  if (product.id === 'voicebox')
+    return {
+      role: '负责 AI 产品发布视频的内容同事',
+      question: '产品更新后，您怎么改演示视频里的开场白？',
+      demo: '用示例文案“今天试试语音整理会议记录”生成开场音频，请对方挑一个想重读的词。',
+      next: '愿意选一句已公开的产品介绍，下次对比两版开场吗？',
+      subject: '最近一次发布新功能，您是怎么做介绍视频的？',
+      probe: '从写稿到发布，哪些地方改过？当时为什么改？',
+    }
+  if (product.id === 'studybuddy')
+    return {
+      role: '带新人学习 AI 工具的培训同事',
+      question: '新人看完提示词教程，您怎么确认他能自己写出第一条？',
+      demo: '把“请 AI 整理一段虚构会议记录”拆成三步学习卡，请对方先写出需要的输出格式。',
+      next: '愿意换一道练习，试试不用提示能否独立开始吗？',
+      subject: '最近一次带新人学用 AI 工具，您从哪一步开始？',
+      probe: '当时新人自己做了什么？您怎么判断他掌握到了哪一步？',
+    }
+}
+
 function conversation(product: Product, scene: Scene, place: Place) {
   const context = contexts[scene]
   const startup = scene === '办公' && /创业|孵化|梦想小镇|众创/.test(place.type + place.name)
@@ -162,7 +202,9 @@ export function buildStrategy(place: Place, product: Product): Strategy {
   const [scene, count] = dominantScene(place, points)
   const context = contexts[scene]
   const audience = product.audience.trim()
-  const { role, question, demo, next } = conversation(product, scene, place)
+  const hub = isModelHub(place, scene) && points.length > 0
+  const visit = hub ? teamVisit(product) : undefined
+  const { role, question, demo, next } = visit ?? conversation(product, scene, place)
   const direct = (s: Scene) => s !== '待核实' && audienceRules[s].test(audience)
   const priority = (poi: RawPoi) => {
     const kind = venue(poi)
@@ -189,11 +231,12 @@ export function buildStrategy(place: Place, product: Product): Strategy {
           kind === '待核实'
             ? '场所类型不明，需实地确认。'
             : `可从${topic}切入，验证${direct(kind) ? '目标客群是否有需求' : '能否接触到目标客群'}。`,
-        action: contexts[kind].ask + test,
+        action: (hub ? '先确认能否在场外公共区域会面。' : contexts[kind].ask) + test,
       }
     })
 
   const known = scene !== '待核实' && micro.length > 0
+  const guidance = known ? context : contexts.待核实
   const fit = known && audience ? (direct(scene) ? 55 : direct('商业') && scene === '办公' ? 35 : 15) : 0
   const support = known ? Math.min(30, count * 5) : 0
   const options = micro.length * 5
@@ -211,8 +254,10 @@ export function buildStrategy(place: Place, product: Product): Strategy {
     people: !known
       ? '线索不足，先核实场所用途和可接触的对象。'
       : `${direct(scene) ? '优先约谈' : '先确认能否约到'}${role}，从${context.topic}切入。`,
-    peak: known ? context.when : contexts.待核实.when,
-    risk: known ? context.guard : contexts.待核实.guard,
+    peak: hub ? '先预约，按双方确认的时间碰面' : guidance.when,
+    risk: hub
+      ? '先获得场地许可和本人同意，在场外公共区域会面。不堵门、不擅自摆展架或拉人进群。'
+      : guidance.guard,
     opening: `您好，${question}方便看个 30 秒的例子吗？`,
     demo,
     next,
@@ -303,6 +348,7 @@ export async function requestStrategy(
 // 先听受访者还原最近一次经历，避免从产品档案的痛点直接诱导答案。
 export function interview(place: Place, product: Product, base: Strategy): Strategy {
   const [scene] = dominantScene(place, candidates(place))
+  const visit = base.micro.length > 0 && isModelHub(place, scene) ? teamVisit(product) : undefined
   const [subject, probe] =
     product.id === 'flowpilot'
       ? [
@@ -328,8 +374,8 @@ export function interview(place: Place, product: Product, base: Strategy): Strat
             ]
   return {
     ...base,
-    opening: '您好，方便聊聊您平时的做法吗？' + subject,
-    demo: probe + ' 先听完，再问是否愿意看样例。' + product.hook + '。',
+    opening: '您好，方便聊聊您平时的做法吗？' + (visit?.subject ?? subject),
+    demo: (visit?.probe ?? probe) + ' 先听完，再问是否愿意看样例。' + (visit?.demo ?? product.hook + '。'),
     next: '这和您现在的做法有哪些不同？今天还有什么重要的事我没问到？',
     micro: base.micro.map((item, i) => ({
       ...item,

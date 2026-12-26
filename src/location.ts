@@ -60,25 +60,31 @@ export function restoreSelection(target: Destination, place: Place, micro: Micro
 
 // 搜索、地图点击和回定位共用同一请求序列。SDK 即使在取消后返回，也不能覆盖新选择。
 export function createPlaceQuery(setBusy: (busy: boolean) => void) {
-  let active: AbortController | undefined
+  type Lookup = (signal: AbortSignal) => Promise<Place | undefined>
+  let active: { controller: AbortController; key?: string; result: ReturnType<Lookup> } | undefined
   function cancel() {
     if (!active) return
-    active.abort()
+    active.controller.abort()
     active = undefined
     setBusy(false)
   }
   async function run(
-    lookup: (signal: AbortSignal) => Promise<Place | undefined>,
+    lookup: Lookup,
     accept: (place: Place) => void,
     fail: () => void,
+    key?: string,
   ) {
-    active?.abort()
-    const task = new AbortController()
+    // 同一地点的连续定位可以共享查询，但只执行最后一次操作的回调。
+    const shared = key && active?.key === key ? active : undefined
+    if (!shared) active?.controller.abort()
+    const controller = shared?.controller ?? new AbortController()
+    const task = { controller, key, result: shared?.result ?? Promise.resolve<Place | undefined>(undefined) }
     active = task
-    setBusy(true)
+    if (!shared) setBusy(true)
     let place: Place | undefined
     try {
-      place = await lookup(task.signal)
+      if (!shared) task.result = lookup(controller.signal)
+      place = await task.result
     } catch {
       if (active === task) fail()
     }

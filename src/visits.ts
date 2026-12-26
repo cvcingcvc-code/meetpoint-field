@@ -37,7 +37,7 @@ export function markerStatus(visit: Visit): 'none' | 'positive' | 'strong' {
 }
 
 function chronological(a: Visit, b: Visit) {
-  return a.time.localeCompare(b.time)
+  return (a.date || '').localeCompare(b.date || '') || a.time.localeCompare(b.time)
 }
 
 export function filterVisits(
@@ -129,7 +129,7 @@ export function summarize(visits: Visit[]) {
 }
 
 // 用户填写的反馈和模型建议只能作为文本进入 Markdown。
-function plain(value: string) {
+export function plain(value: string) {
   return value
     .trim()
     .replace(/\s+/g, ' ')
