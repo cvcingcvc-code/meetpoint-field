@@ -74,8 +74,13 @@ export function searchOptions(hits: Hit[], area?: SearchArea, preferredCity = ''
 export function needsChoice(options: SearchOption[], expected?: SearchArea, query = '') {
   if (options.length !== 1) return options.length > 1
   const only = options[0]
-  const keyword = expected?.name || (only.city ? query : '')
-  return only.conflict || !!(keyword && !compact(only.name).toLowerCase().includes(compact(keyword).toLowerCase()))
+  if (only.conflict) return true
+  // 地标名可能只是商铺、停车场或入口名称的一部分。仅允许准确名称及明确城市前缀直接选中。
+  const keyword = compact(expected?.name || query).toLowerCase()
+  const actual = compact(only.name).toLowerCase()
+  if (!keyword || actual === keyword) return false
+  const city = cityName(expected?.city || '')
+  return !city || (actual !== city + keyword && actual !== city + '市' + keyword)
 }
 
 export function askForPlace(

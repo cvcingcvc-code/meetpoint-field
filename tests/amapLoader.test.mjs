@@ -143,3 +143,22 @@ test('创建或插入脚本同步抛错时正常回退，不残留回调、计�
     dispose?.()
   }
 })
+
+test('SDK 触发两次就绪回调时只请求一轮插件，插件未完成前不会创建第二个连接', () => {
+  const { host, load, tick, scripts, ready, fallback, timers } = browser()
+  const dispose = load()
+  tick(0)
+  const start = host[new URL(scripts[0].src).searchParams.get('callback')]
+  const pending = []
+  host.AMap = { Geocoder: class {}, PlaceSearch: class {}, plugin(_,done){ pending.push(done) } }
+  start()
+  start()
+  assert.equal(pending.length,1)
+  pending[0]()
+  start()
+  pending[0]()
+  assert.deepEqual(ready,[host.AMap])
+  assert.deepEqual(fallback,[])
+  assert.equal(timers.size,0)
+  dispose()
+})

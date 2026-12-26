@@ -126,7 +126,15 @@ export function Plan({
             <p>{explanation.limit}{explanation.counter}</p>
             {product && <small>试访优先级只用于排顺序，不能说明客流、购买意愿或成交率。</small>}
           </div>
-          {place.address && <p>中心地址 · {place.address}</p>}
+          {mapped && (
+            <div className="location-check">
+              <p>高德{place.lookup === 'keyword' ? '地点检索' : '坐标选点'} · {place.lng.toFixed(5)}, {place.lat.toFixed(5)}</p>
+              <p>中心地址 · {place.address || '暂未返回，请核对后再出发'}</p>
+              {place.searchAddress && place.address !== place.searchAddress && (
+                <p>地名检索地址 · {place.searchAddress}。请核对是否为同一入口。</p>
+              )}
+            </div>
+          )}
           {!!place.areas?.length && <p>高德返回的所在区域 · {place.areas.join('、')}</p>}
           {!!explanation.points.length && (
             <small className="sample-names">

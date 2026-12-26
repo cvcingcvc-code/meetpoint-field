@@ -102,6 +102,14 @@ function request<T>(host: Window, start: (cb: Callback<T>) => void, signal: Abor
   })
 }
 
+// 只有服务明确返回空结果时才补查或扩圈。缺字段与错误载荷不属于空样本。
+function searchHits(result: Results | null): Hit[] {
+  if (!result) return []
+  const hits = result.poiList?.pois
+  if (!Array.isArray(hits)) throw new Error('检索数据不完整')
+  return hits
+}
+
 async function analyze(
   sdk: SDK,
   point: Point,
@@ -125,7 +133,7 @@ async function analyze(
       // 限定到餐饮、购物、生活服务、商务住宅、科教、公司企业，避免空关键词返回无关交通设施。
       const search = new sdk.PlaceSearch({ pageSize: 25, type: nearbyTypes, city: '全国' })
       search.searchNearBy('', center, radius, cb)
-    }, signal).then((result) => result?.poiList?.pois ?? [])
+    }, signal).then(searchHits)
 
   let radius = innerRadius
   const warnings: string[] = []
@@ -156,7 +164,8 @@ async function analyze(
   const district = geoDistrict || seed?.district || ''
   if (!geoDistrict || !geoCity) warnings.push('区划信息不完整，请核对位置')
   if (!failed && !rawPois.length) warnings.push('暂无可核实的周边场所，请换个选点')
-  const address = label(geo?.formattedAddress) || label(seed?.address)
+  const searchAddress = label(seed?.address)
+  const address = label(geo?.formattedAddress) || searchAddress
   const name =
     label(seed?.name) ||
     label(geo?.aois?.[0]?.name) ||
@@ -172,6 +181,9 @@ async function analyze(
     name,
     areas: [...new Set((Array.isArray(geo?.aois) ? geo.aois : []).map(a => label(a?.name)).filter(Boolean))].slice(0, 5),
     address,
+    searchAddress,
+    lookup: seed ? 'keyword' : 'coordinate',
+    geocode: addressFailed ? 'failed' : geo ? 'returned' : 'empty',
     district: district || '未分区',
     city: city || '未知城市',
     type: label(seed?.type) || poIs[0]?.label || '地图选点',
@@ -215,7 +227,7 @@ function sessionQueries(
 
   async function lookup(input: Point | string, signal: AbortSignal, onCenter?: (point: Point) => void) {
     const preferred = preferredCity?.() ?? ''
-    const key = queryKey(input) + (typeof input === 'string' ? preferred : '')
+    const key = queryKey(input) + (typeof input === 'string' ? preferred.trim().replace(/市$/, '') : '')
     const saved = cache.get(key)
     if (saved && saved.expires > now()) return saved.place
     cache.delete(key)
@@ -229,13 +241,13 @@ function sessionQueries(
       }, signal)
       const result = await search(input)
       if (signal.aborted) return
-      let options = searchOptions(result?.poiList?.pois ?? [], expected, preferred)
+      let options = searchOptions(searchHits(result), expected, preferred)
       // 完整地名未命中时只补查一次。沿用城市限制，让用户核对短名称对应的地址。
       let shortened = false
       if (onCenter && !options.length && expected?.city && expected.district && expected.name && expected.name !== input) {
         const retry = await search(expected.name)
         if (signal.aborted) return
-        options = searchOptions(retry?.poiList?.pois ?? [], expected, preferred)
+        options = searchOptions(searchHits(retry), expected, preferred)
         shortened = true
       }
       if ((shortened && options.length) || needsChoice(options, expected, input)) {

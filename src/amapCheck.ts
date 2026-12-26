@@ -39,5 +39,8 @@ export function mapCheck(status: MapStatus, base: BaseStatus, place: Place, fail
   const samples = place.rawPois.length
   const count = place.nearbyFailed && !samples ? '周边查询失败'
     : (place.radius === 1000 ? '1 公里' : '500 米') + '内 ' + samples + ' 个可用样本' + (place.nearbyFailed ? '，扩圈失败' : '')
-  return ['地点检索已返回', area, count, view[base]].join(' · ')
+  const center = place.lookup === 'keyword' ? '地点检索已返回' : place.lookup === 'coordinate' ? '坐标选点' : '已有选点'
+  const geo = place.geocode === 'returned' ? '逆地理已返回' : place.geocode === 'failed'
+    ? '逆地理失败' : place.geocode === 'empty' ? '逆地理无结果' : '逆地理状态待核对'
+  return ['SDK 与插件已就绪', center, geo, area, count, view[base]].join(' · ')
 }

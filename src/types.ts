@@ -34,6 +34,9 @@ export type Place = Point & {
   radius: number
   warning?: string
   address?: string
+  searchAddress?: string
+  lookup?: 'keyword' | 'coordinate'
+  geocode?: 'returned' | 'empty' | 'failed'
   areas?: string[]
   queriedAt?: string
   districtVerified?: boolean

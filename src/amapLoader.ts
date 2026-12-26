@@ -104,7 +104,8 @@ export function loadAmap(
     onFallback(connectionErrors[timeout && stage === 'script' ? 'timeout' : stage])
   }
   function onLoad() {
-    if (!pending) return
+    // 重复的全局回调不能并发发起两轮插件加载。
+    if (!pending || stage === 'plugins') return
     stage = 'sdk'
     const sdk = host.AMap
     if (!sdk || typeof sdk.plugin !== 'function') return fail()

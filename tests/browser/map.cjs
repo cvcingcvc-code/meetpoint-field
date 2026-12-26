@@ -41,7 +41,8 @@ function mockSDK() {
       on(event, cb) { this[event] = cb }
       off(event) { this[event] = null }
       getCenter() { return point(this.origin) }
-      getZoom() { return 15 }
+      getZoom() { return this.zoom ?? 15 }
+      setZoom(n) { this.zoom=n }
       setZoomAndCenter(_, p) { sdk.centers.push(p) }
       setFitView() {}
       destroy() { this.mount.replaceChildren() }
@@ -62,6 +63,7 @@ function mockSDK() {
         sdk.last = [q, this.opts.city, this.opts.citylimit]
         if (window.testShortName && sdk.counts[0] === 1) return cb('no_data')
         if (window.testShortName) return cb('complete', { poiList: { pois: [options[1]] } })
+        if (q === '无样本站') return cb('complete',{poiList:{pois:[fixturePOI(121.5,'上海市','徐汇区','测试空集',q)]}})
         if (q === '模拟故障') return cb('error', { info: 'INVALID_USER_DOMAIN' })
         if (q === '模拟空地点') return cb('no_data')
         const pois = q.includes('深圳') ? [fixturePOI(114,'深圳市','南山区','模拟地址','测试园区')]
@@ -71,6 +73,7 @@ function mockSDK() {
       }
       searchNearBy(_, [lng], radius, cb) {
         sdk.counts[2]++
+        if (lng === 121.5) return cb('no_data')
         const pois = Array.from({ length: 5 }, (_, i) => ({
           name: i < 2 ? '测试同名办公楼' : '测试园区' + i, type:'写字楼', address: '示例' + (i + 1) + '号',
           location: point(lng + (i+1)/1000),
@@ -117,8 +120,18 @@ function mockSDK() {
       assert.equal(await p.getByLabel('首查地点').inputValue(), '深圳 南山区 测试园区')
       await tap('关闭')
       await tap('连接高德')
-      await p.getByLabel('Web 端 Key').fill('placeholder-browser-test')
-      await p.getByLabel(/安全密钥 securityJsCode/).fill('placeholder-browser-code')
+      const webKey = p.getByLabel('Web 端 Key')
+      const code = p.getByLabel(/安全密钥 securityJsCode/)
+      await webKey.fill('placeholder-browser-test')
+      assert.ok(await btn('应用配置').isDisabled())
+      assert.match(await p.getByRole('alert').innerText(),/还缺配套/)
+      await code.fill('placeholder-browser-test')
+      assert.match(await p.getByRole('alert').innerText(),/同一个值/)
+      await webKey.clear()
+      assert.match(await p.getByRole('alert').innerText(),/还缺高德/)
+      assert.equal(await p.evaluate(()=>!!window.fixture),false)
+      await webKey.fill('placeholder-browser-test')
+      await code.fill('placeholder-browser-code')
       await tap('应用配置')
       await p.locator('.place-options').waitFor()
       assert.equal(await p.locator('.place-options button').count(),3)
@@ -132,6 +145,11 @@ function mockSDK() {
       assert.deepEqual(await count(), [1,1,1])
       await p.locator('.evidence summary').click()
       assert.match(await p.locator('.evidence').innerText(),/模拟园区范围/)
+      const location = await p.locator('.location-check').innerText()
+      assert.match(location,/121\.00200, 31\.00000/)
+      assert.match(location,/测试西侧入口/)
+      assert.match(location,/模拟地址/)
+      assert.doesNotMatch(await p.locator('.recommendations').innerText(),/全市/)
       await p.locator('.evidence summary').click()
       await p.clock.fastForward(9500)
       await btn('重载底图').waitFor()
@@ -145,9 +163,19 @@ function mockSDK() {
       await tap('高德设置')
       assert.match(await p.locator('.map-check').innerText(), /已核对区划.*5 个可用样本.*底图已报告加载完成/)
       await tap('关闭')
+      await tap('放大')
+      assert.equal(await p.evaluate(()=>fixture.maps.at(-1).zoom),16)
+      await tap('缩小')
+      assert.equal(await p.evaluate(()=>fixture.maps.at(-1).zoom),15)
+      assert.deepEqual(await count(),[1,1,1])
       await tap(/地图会面点 2 /)
       assert.match(await p.locator('.candidate.picked').innerText(),/示例2号/)
       assert.match(await p.locator('.candidate.picked').innerText(),/直线约/)
+      const walk = new URL(await p.locator('.candidate.picked a').getAttribute('href'))
+      assert.equal(walk.origin + walk.pathname, 'https://uri.amap.com/navigation')
+      assert.equal(walk.searchParams.get('mode'),'walk')
+      assert.match(walk.searchParams.get('to'),/示例2号/)
+      assert.match(walk.searchParams.get('from'),/^121\.002,31,/)
       await tap('在地图看')
       assert.equal(await btn(/地图会面点 2 /).getAttribute('aria-pressed'),'true')
       await p.locator('.candidate > button').nth(2).click()
@@ -170,6 +198,16 @@ function mockSDK() {
       await p.getByText(/域名白名单/).waitFor()
       await search('模拟空地点')
       await p.getByText(/没有匹配/).waitFor()
+      await search('无样本站')
+      await p.getByRole('heading',{name:'无样本站',exact:true}).waitFor()
+      assert.equal(await p.locator('.rating,.candidate,.amap-spot').count(),0)
+      assert.match(await p.locator('.warning').first().innerText(),/暂无可核实/)
+      assert.match(await p.locator('.recommendations').innerText(),/半径不同/)
+      assert.equal(await p.locator('.pin[data-recommended]').count(),0)
+      await tap('区域对比')
+      assert.match(await p.getByRole('dialog').innerText(),/0 处按 1000 m 试访优先级排序/)
+      assert.doesNotMatch(await p.getByRole('dialog').innerText(),/\d+ 分/)
+      await tap('关闭')
       await search('深圳 南山区 测试园区')
       await p.getByRole('heading',{name:'测试园区',exact:true}).waitFor()
       assert.match(await p.locator('.intro').innerText(), /深圳市.*南山区/)
@@ -180,7 +218,7 @@ function mockSDK() {
       assert.equal(await p.locator('h1').innerText(),'模速空间')
       assert.equal(await p.evaluate(() => !!window._AMapSecurityConfig || JSON.stringify(localStorage).includes('placeholder-browser')),false)
       assert.deepEqual(errors,[])
-      console.log(width, 'mock SDK only: multi-city, cancel, reselect, invalid district, domain error, empty result, map reload, AOI, marker sync, clear OK')
+      console.log(width, 'mock SDK only: multi-city, cancel, reselect, invalid district, domain error, empty result, map reload, AOI, marker sync, zoom, walk link, empty POIs and mixed radii, clear OK')
       await p.close()
     }
     // 自检入口不得改写已有选点，也不能在配置前请求外部脚本。
@@ -206,6 +244,10 @@ function mockSDK() {
         }
         window[new URL(document.currentScript.src).searchParams.get('callback')]()
       ` })
+      if (attempt === 3) return r.fulfill({contentType:'text/javascript',body:`
+        window.AMap = {plugin(names,done){done()}}
+        window[new URL(document.currentScript.src).searchParams.get('callback')]()
+      `})
       return r.fulfill({ contentType:'text/javascript',body:'window.testShortName=true;(' + mockSDK.toString() + ')()' })
     })
     const click = name => p.getByRole('button',{name,exact:typeof name === 'string'}).click()
@@ -220,7 +262,7 @@ function mockSDK() {
     await p.getByLabel('Web 端 Key').fill('placeholder-browser-test')
     await p.getByLabel(/安全密钥 securityJsCode/).fill('placeholder-browser-code')
     await click('应用配置')
-    for (const reason of [/脚本加载失败.*无法判断密钥/, /同一条配置/]) {
+    for (const reason of [/脚本加载失败.*无法判断密钥/, /同一条配置/, /插件加载失败/]) {
       await click('重连高德')
       await click('复制检测结果')
       const text = await p.evaluate(()=>navigator.clipboard.readText())
@@ -230,7 +272,7 @@ function mockSDK() {
       await click('重新连接高德')
     }
     await p.locator('.place-options').waitFor()
-    assert.equal(attempt,3)
+    assert.equal(attempt,4)
     assert.match(await p.getByRole('dialog').innerText(),/同城用地标名补查/)
     assert.deepEqual(await p.evaluate(()=>fixture.last),['模速空间','上海',true])
     assert.deepEqual(await p.evaluate(()=>fixture.counts),[2,0,0])
@@ -245,6 +287,6 @@ function mockSDK() {
     await p.getByRole('heading',{name:'梦想小镇'}).waitFor()
     assert.equal(await p.evaluate(()=>JSON.stringify(localStorage).includes('placeholder-browser')),false)
     assert.deepEqual(errors,[])
-    console.log('Mock SDK only: opt-in Shanghai, blocked script, pairing diagnostic, safe copy, short-name confirmation, original Hangzhou restored OK')
+    console.log('Mock SDK only: opt-in Shanghai, blocked script, missing plugin, pairing diagnostic, safe copy, short-name confirmation, original Hangzhou restored OK')
   } finally { await b.close() }
 })()

@@ -61,3 +61,13 @@ test('路名不能限制全国搜索，未带城市时也核对唯一的异地�
   assert.equal(needsChoice(local,undefined,'某某广场'),false)
   assert.equal(needsChoice(local,undefined,'某某大厦'),true)
 })
+
+test('仅一条包含园区名的附属门店或出入口也要核对，缩写不能替代场所名称', () => {
+  const area=explicitArea('上海 徐汇 模速空间')
+  for (const name of ['模速空间咖啡店','模速空间（测试园区）','模速空间-A座东门','西岸模速空间停车场','模速空间（便利店）']) {
+    const items=searchOptions([{name,cityname:'上海市',adname:'徐汇区',location:here}],area)
+    assert.equal(needsChoice(items,area),true,name)
+  }
+  const exact=searchOptions([{name:'上海模速空间',cityname:'上海市',adname:'徐汇区',location:here}],area)
+  assert.equal(needsChoice(exact,area),false)
+})
