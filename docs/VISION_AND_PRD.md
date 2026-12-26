@@ -1,3 +1,5 @@
+> 历史设计稿 · 这里记录初版设想，当前功能、数据来源和密钥处理以 [README](../README.md) 为准。
+
 # MeetPoint AI 项目愿景与 MVP PRD
 
 ## 1. 背景与初衷

@@ -1,0 +1,160 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { buildStrategy, requestStrategy } from '../src/strategy.ts'
+
+const flow = {
+  id: 'flowpilot',
+  name: 'FlowPilot',
+  audience: '销售负责人、运营负责人',
+  pain: '忘记跟进',
+  hook: '生成待办',
+}
+const study = {
+  id: 'studybuddy',
+  name: 'StudyBuddy',
+  audience: '高校学生',
+  pain: '学习缺乏方向',
+  hook: '生成三步学习卡',
+}
+const voice = {
+  id: 'voicebox',
+  name: 'VoiceBox AI',
+  audience: '品牌市场负责人',
+  pain: '反复录音',
+  hook: '生成一段开场音频',
+}
+const office = {
+  name: '未公开的测试区域',
+  source: 'amap',
+  radius: 500,
+  poIs: [
+    { label: '写字楼/产业园', count: 4 },
+    { label: '餐饮', count: 16 },
+  ],
+  rawPois: [
+    { name: '示例咖啡', type: '咖啡/茶饮', distance: 33, lng: 118.1234, lat: 30.4321 },
+    { name: '示例商务楼', type: '写字楼', distance: 99, lng: 119.1234, lat: 31.4321 },
+  ],
+}
+
+test('产品与场景共同改变开场、优先点位和评分，餐饮配套不掩盖办公场所', () => {
+  const pitch = buildStrategy(office, flow)
+  const media = buildStrategy(office, voice)
+  const learn = buildStrategy(office, study)
+  assert.equal(pitch.micro[0].name, '示例商务楼')
+  assert.equal(media.micro[0].name, '示例咖啡')
+  assert.ok(pitch.score > media.score && media.score > learn.score)
+  assert.match(media.demo, /音频/)
+  assert.match(learn.demo, /学习卡/)
+  assert.notEqual(media.opening, pitch.opening)
+  assert.match(pitch.evidence, /办公 4 处/)
+  const campus = {
+    ...office,
+    poIs: [{ label: '高校/科研', count: 4 }],
+    rawPois: [{ name: '示例学校', type: '高校' }],
+  }
+  assert.ok(buildStrategy(campus, study).score > learn.score)
+  assert.notEqual(buildStrategy(campus, flow).opening, pitch.opening)
+  assert.match(buildStrategy(campus, study).risk, /入校/)
+})
+
+test('自定义产品使用自己的问题、体验动作与目标客户', () => {
+  const custom = { id: 'new', name: '清盘', audience: '餐饮店主', pain: '临期食材难清点', hook: '生成补货单' }
+  const pitch = buildStrategy(office, custom)
+  assert.match(pitch.opening, /临期食材/)
+  assert.match(pitch.demo, /补货单/)
+  assert.match(pitch.people, /餐饮店主/)
+  assert.equal(pitch.micro[0].name, '示例咖啡')
+})
+
+test('保留原始距离和坐标，剔除重复、越界和噪音点位，不凑数或虚构微点', () => {
+  const [first] = office.rawPois
+  const sparse = buildStrategy(
+    {
+      ...office,
+      rawPois: [first, { ...first }, { name: '停车场' }, { name: '远处', type: '写字楼', distance: 501 }],
+    },
+    flow,
+  )
+  assert.equal(sparse.micro.length, 1)
+  assert.equal(sparse.micro[0].lng, first.lng)
+  assert.equal(sparse.micro[0].lat, first.lat)
+  assert.equal(sparse.micro[0].distance, first.distance)
+  const empty = buildStrategy({ ...office, rawPois: [] }, flow)
+  assert.equal(empty.score, 0)
+  assert.deepEqual(empty.micro, [])
+  assert.match(empty.people, /不足/)
+})
+
+const api = { baseURL: 'https://example.invalid/v1/', apiKey: 'placeholder', model: 'test' }
+const request = (signal = new AbortController().signal) => requestStrategy(office, flow, api, signal)
+const generated = {
+  opening: '客户聊完怎么记录？可以看个例子吗？',
+  demo: '试填一条虚构拜访记录。',
+  next: '愿意再试一次吗？',
+  micro: [
+    { index: 1, action: '先征求同意。' },
+    { index: 0, action: '请对方挑一个示例。' },
+  ],
+}
+const answer = (data) => Response.json({ choices: [{ message: { content: JSON.stringify(data) } }] })
+
+test('模型只能调整文案和候选顺序，地址坐标不出浏览器，评分保留本地值', async (t) => {
+  t.mock.method(globalThis, 'fetch', async (url, init) => {
+    assert.equal(String(url), 'https://example.invalid/v1/chat/completions')
+    assert.equal(init.headers.Authorization, 'Bearer placeholder')
+    assert.doesNotMatch(init.body, /示例商务楼|未公开的测试区域|118\.1234|30\.4321|placeholder/)
+    assert.match(init.body, /忘记跟进/)
+    return answer({ ...generated, score: 999, peak: '任意时段' })
+  })
+  const pitch = await request()
+  assert.equal(pitch.micro[0].name, '示例咖啡')
+  assert.equal(pitch.micro[0].lng, office.rawPois[0].lng)
+  assert.equal(pitch.micro[0].action, generated.micro[0].action)
+  assert.equal(pitch.opening, generated.opening)
+  assert.equal(pitch.score, buildStrategy(office, flow).score)
+  assert.equal(pitch.peak, buildStrategy(office, flow).peak)
+})
+
+test('拒绝未知、重复、伪造坐标、非整数索引及缺失字段，交由调用方回退', async (t) => {
+  let invalid
+  t.mock.method(globalThis, 'fetch', async () => answer(invalid))
+  for (const index of [-1, 0, 2, '1', null]) {
+    invalid = { ...generated, micro: [{ index, action: '示例' }, generated.micro[1]] }
+    await assert.rejects(request(), /索引/)
+  }
+  invalid = { ...generated, micro: [{ ...generated.micro[0], name: '虚构地点', lng: 0 }, generated.micro[1]] }
+  await assert.rejects(request(), /索引/)
+  invalid = { ...generated, opening: '' }
+  await assert.rejects(request(), /文案/)
+})
+
+test('拒绝明文外部地址，接口异常和取消信号能传给调用方', async (t) => {
+  const fetch = t.mock.method(globalThis, 'fetch', async (_url, init) => {
+    init.signal.throwIfAborted()
+    return new Response(null, { status: 429 })
+  })
+  const controller = new AbortController()
+  await assert.rejects(
+    requestStrategy(office, flow, { ...api, baseURL: 'http://example.invalid' }, controller.signal),
+    /地址/,
+  )
+  assert.equal(fetch.mock.callCount(), 0)
+  await assert.rejects(request(), /429/)
+  controller.abort()
+  await assert.rejects(request(controller.signal), { name: 'AbortError' })
+})
+
+test('调研先问经历，不向受访者暗示痛点，且随产品和场景改变', async () => {
+  const { interview } = await import('../src/strategy.ts')
+  const base = buildStrategy(office, flow)
+  const survey = interview(office, flow, base)
+  assert.equal(survey.score, base.score)
+  assert.match(survey.opening, /最近一次和客户聊完/)
+  assert.doesNotMatch(survey.opening, /忘记|漏掉/)
+  const school = { ...office, poIs: [{ label: '高校', count: 4 }] }
+  assert.match(interview(school, flow, base).opening, /路演/)
+  assert.match(interview(school, study, base).opening, /题型/)
+  assert.match(interview(office, voice, base).opening, /对外介绍/)
+  assert.match(base.opening, /客户说/)
+})
