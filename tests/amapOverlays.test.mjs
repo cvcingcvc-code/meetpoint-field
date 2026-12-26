@@ -18,7 +18,12 @@ function fixture() {
   const created = [], removed = [], notices = [], zoom = [], fit = []
   const doc = {
     createElement() {
-      return { style: {}, children: [], append(child) { this.children.push(child) } }
+      return {
+        style: {}, children: [], append(child) { this.children.push(child) },
+        setAttribute(k,v) { this[k] = v },
+        addEventListener(k, fn) { this[k] = fn },
+        removeEventListener(k, fn) { if (this[k] === fn) delete this[k] },
+      }
     },
   }
   const overlay = (kind) => class {
@@ -27,6 +32,8 @@ function fixture() {
       this.options = options
       created.push(this)
     }
+    on(k, fn) { this[k] = fn }
+    off(k, fn) { if (this[k] === fn) delete this[k] }
   }
   const sdk = { Marker: overlay('Marker'), Circle: overlay('Circle'), Polyline: overlay('Polyline') }
   const map = {
@@ -144,4 +151,38 @@ test('某个覆盖物移除异常不会阻断后续清理或重复移除', () =>
   assert.deepEqual(removed, created)
   assert.equal(notices.length, 1)
   assert.match(notices[0], /未能清除/)
+})
+
+test('同楼保留独立按钮，其他标记双事件只选一次，重绘后旧回调不再响应', async () => {
+  const { draw, created, removed, notices } = fixture()
+  const selected = []
+  const options = [
+    { name: '示例甲', index: 1, point: selection.center },
+    { name: '示例乙', index: 2, point: selection.focus.point },
+    { name: '示例丙', index: 3, point: [...selection.center] },
+  ]
+  const clear = draw({ ...selection, options, selected: '示例丙', select: name => selected.push(name) })
+  assert.deepEqual(notices, [])
+  assert.deepEqual(created.map(c=>c.kind), ['Circle','Marker','Marker','Marker'])
+  const [same, other] = created.slice(2)
+  assert.equal(same.click, undefined)
+  const [a,c] = same.options.content.children
+  const [b] = other.options.content.children
+  assert.deepEqual([a,c].map(button=>button.textContent),['1','3'])
+  assert.deepEqual([a,c].map(button=>button['aria-pressed']),['false','true'])
+  const tap = {stopPropagation(){}}
+  const stale = a.click
+  c.click(tap)
+  a.click(tap)
+  b.click(tap)
+  other.click()
+  assert.deepEqual(selected, ['示例丙','示例甲','示例乙'])
+  await Promise.resolve()
+  const sdkClick = other.click
+  clear()
+  stale(tap)
+  sdkClick()
+  assert.deepEqual(selected, ['示例丙','示例甲','示例乙'])
+  assert.deepEqual(removed,created)
+  assert.ok(!a.click && !c.click && !b.click && !other.click)
 })

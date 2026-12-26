@@ -1,4 +1,4 @@
-import { classify, poiCategory } from './spatial.ts'
+import { classify, poiCategory, unsuitablePoi } from './spatial.ts'
 import type { Place, Product, RawPoi } from './types'
 
 const scenes = ['办公', '高校', '商业', '社区', '展会'] as const
@@ -43,7 +43,7 @@ function usable(place: Place) {
   const seen = new Set<string>()
   return place.rawPois.filter((p) => {
     const name = p.name.trim()
-    if (!name || seen.has(name) || /厕所|公厕|停车场|出入口|加油站|公交站|地铁站|门牌|充电站/.test(name + p.type)) return false
+    if (!name || seen.has(name) || unsuitablePoi(name, p.type)) return false
     if (p.distance != null && (!Number.isFinite(p.distance) || p.distance < 0 || p.distance > place.radius)) return false
     seen.add(name)
     return true

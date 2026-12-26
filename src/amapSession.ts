@@ -1,6 +1,6 @@
 import type { Address, Callback, MapView, Overlay, Position, Results, SDK, loadAmap } from './amapLoader'
 import type { createPlaceQuery } from './location'
-import { areaConflict, askForPlace, explicitArea, MapIssue, needsChoice, searchOptions, serviceIssue,
+import { areaConflict, askForPlace, explicitArea, hitArea, MapIssue, needsChoice, searchOptions, serviceIssue,
   type SearchArea, type SearchOption, type SearchPrompt } from './mapSearch.ts'
 import { textOf as label, type Hit } from './spatial.ts'
 import type { ApiConfig, Place, Point } from './types'
@@ -139,29 +139,49 @@ async function analyze(
   const warnings: string[] = []
   let rawPois: Place['rawPois'] = []
   let failed = false
-  try {
-    const hits = await nearby(innerRadius)
-    rawPois = cleanPois(hits, innerRadius, point)
-    if (rawPois.length < sampleGoal) {
-      const outer = await nearby(outerRadius)
-      rawPois = cleanPois([...hits, ...outer], outerRadius, point)
-      radius = outerRadius
-      warnings.push('500 米内样本不足 5 个，已扩大至 1 公里')
-    }
-  } catch (error) {
+  // 两个请求同时开始，区划回来后再决定是否要扩圈，不为单个 POI 反复查询地址。
+  const innerQuery = nearby(innerRadius).catch((error) => {
     failed = true
     if (error instanceof MapIssue) issue = error
-    warnings.push(rawPois.length ? '扩大范围失败，仅展示 500 米内样本' : '周边查询失败，请检查高德配置或重试')
-  }
-  const geo = (await addressQuery)?.regeocode
-  if (failed && !geo && !rawPois.length) throw issue ?? new Error('地图服务未响应')
-  if (issue) warnings.push(issue.message)
+    return null
+  })
+  const [addressResult, hits] = await Promise.all([addressQuery, innerQuery])
+  if (signal.aborted) throw new Error('查询已取消')
+  const geo = addressResult?.regeocode
+  if (failed && !geo) throw issue ?? new Error('地图服务未响应')
   const component = geo?.addressComponent
   const province = label(component?.province)
   const geoCity = label(component?.city) || (/^(上海|北京|重庆|天津)市?$/.test(province) ? province : '')
   const geoDistrict = label(component?.district)
   const city = geoCity || seed?.city || ''
   const district = geoDistrict || seed?.district || ''
+  const area = { city, district }
+  if (seed && areaConflict(seed, area)) throw new MapIssue(connectionErrors.conflict)
+  let hasConflict = false
+  function inArea(hit: Hit) {
+    if (!areaConflict(area, hitArea(hit))) return true
+    hasConflict = true
+    return false
+  }
+  if (hits) {
+    const inner = hits.filter(inArea)
+    rawPois = cleanPois(inner, innerRadius, point)
+    if (!issue && rawPois.length < sampleGoal) {
+      try {
+        const outer = await nearby(outerRadius)
+        rawPois = cleanPois([...inner, ...outer.filter(inArea)], outerRadius, point)
+        radius = outerRadius
+        warnings.push('500 米内样本不足 5 个，已扩大至 1 公里')
+      } catch (error) {
+        failed = true
+        if (error instanceof MapIssue) issue = error
+      }
+    }
+  }
+  if (failed && !geo && !rawPois.length) throw issue ?? new Error('地图服务未响应')
+  if (failed) warnings.push(rawPois.length ? '扩大范围失败，仅展示 500 米内样本' : '周边查询失败，请检查高德配置或重试')
+  if (hasConflict) warnings.push('已剔除与选点区划冲突的场所')
+  if (issue) warnings.push(issue.message)
   if (!geoDistrict || !geoCity) warnings.push('区划信息不完整，请核对位置')
   if (!failed && !rawPois.length) warnings.push('暂无可核实的周边场所，请换个选点')
   const searchAddress = label(seed?.address)

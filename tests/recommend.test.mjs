@@ -56,3 +56,16 @@ test('只比较同城同来源已查地点，去重后保留最新样本，无�
   assert.equal(recommendPlaces(unknown,[{...unknown,id:'d'}],flow).rows.length,1)
   assert.ok(recommendPlaces(featuredPlace,places).rows.every(r=>r.card.score===0&&!r.facts.direct))
 })
+
+test('高德同名选点在推荐和对比中显示实际入口地址，地址仍相同时保留精确坐标', () => {
+  const here = {...featuredPlace,id:'a',source:'amap',districtVerified:true,searchAddress:'测试地址甲',
+    name:'模拟会面点', lng:121,lat:31 }
+  const there = {...here,id:'b',searchAddress:'测试地址乙',lng:121.000001}
+  const byAddress=recommendPlaces(here,[there],flow)
+  assert.deepEqual(byAddress.rows.map(r=>r.disambiguation).sort(),['测试地址乙','测试地址甲'].sort())
+  const byPoint=recommendPlaces(here,[{...there,searchAddress:'测试地址甲'}],flow)
+  assert.deepEqual(byPoint.rows.map(r=>r.disambiguation).sort(),['121, 31','121.000001, 31'].sort())
+  assert.equal(byPoint.tied,true)
+  assert.equal(recommendPlaces(here,[here],flow).rows[0].disambiguation,'')
+  assert.equal(here.name,'模拟会面点')
+})

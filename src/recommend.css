@@ -69,6 +69,8 @@
 .recommend-list button small { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .recommend-list button b { font-size: 14px; }
 .recommend-list button small { margin-top: 2px; font-size: 11px; }
+.compare-item .place-address, .recommend-list .place-address { color: var(--green); overflow-wrap: anywhere; }
+.recommend-list .place-address { font-weight: 600; font-size: 12px; }
 .recommend-list button[aria-pressed=true] { background: #eaf5ef; color: #0f5042; border-color: #86bba8; }
 .recommend-list button:first-child > span { background: #155d4d; color: white; }
 .recommend-list button:hover { border-color: #73af98; }
@@ -103,7 +105,8 @@
 }
 .city-list button[aria-pressed=true], .city-list button:hover { background: var(--light); color: var(--green); }
 .city-list button small { font-size: 13px; }
-.sdk button.amap-spot[data-place]::after { content: ' · ' attr(data-place); }
+.sdk .amap-spot-group { display: flex; width: max-content; gap: 4px; }
+.sdk button.amap-spot { min-height: 36px; min-width: 36px; touch-action: manipulation; }
 .meet-here {
   display: grid;
   gap: 7px;
@@ -153,8 +156,6 @@
   .recommend-list button b { font-size: 13px; }
   .recommend-list button > span { height: 21px; width: 21px; }
   .map-tools .cities button span { display: none; }
-  .sdk button.amap-spot[data-place]::after { content: none; }
-  .sdk .amap-spot { touch-action: manipulation; }
   .zoom { top: 20%; right: 9px; }
 }
 @media (max-width: 620px) {
@@ -253,6 +254,7 @@
 .spot-links { display: flex; flex-wrap: wrap; column-gap: 12px; }
 .spot-links .link { min-height: 37px; padding-inline: 0; font-size: 12px; }
 .active-spot-caption {
+  overflow-wrap: anywhere;
   margin: 6px 2px 0;
   font-size: 12px;
   line-height: 1.5;

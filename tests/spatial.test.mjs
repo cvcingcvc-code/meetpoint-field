@@ -74,3 +74,36 @@ test('步行链接使用选点中心和真实候选坐标，编码名称，不�
   assert.deepEqual(url.searchParams.getAll('mode'), ['walk'])
   assert.equal(walkLink(point, { name: '示例点', type: '产业园' }), '')
 })
+
+test('返回的近距离不能掩盖圈外坐标，同名消歧也不能覆盖已有场所', () => {
+  const shifted = m => ({ lng: point.lng, lat: point.lat + m / 111195 })
+  const a = { ...hit, name: '测试会客点', address: '甲楼' }
+  const b = { ...a, address: '乙楼', location: shifted(90) }
+  const c = { ...a, name: '测试会客点（甲楼）', location: shifted(180) }
+  const remote = { ...hit, name: '远点', distance: 30, location: shifted(1200) }
+  const result = cleanPois([a,b,c,remote], 500, point)
+  assert.equal(result.length, 3)
+  assert.equal(new Set(result.map(p => p.name)).size, 3)
+  assert.ok(result.some(p => p.name === c.name && p.lat === c.location.lat))
+  assert.deepEqual(cleanPois([remote], 1000, point), [])
+  assert.equal(cleanPois([{ ...remote, location: shifted(450) }], 500, point).length, 1)
+})
+
+test('高德多级类型优先于店名，学校、园区楼宇和茶饮保持一致分类', () => {
+  const labels = [
+    ['园区一号', '科教文化服务;学校;高等院校', '高校科研'],
+    ['某大学西楼', '商务住宅;楼宇;商务写字楼', '办公园区'],
+    ['某大学咖啡', '餐饮服务;咖啡厅;咖啡厅', '咖啡茶饮'],
+    ['会展中心店', '购物服务;商场;购物中心', '商场购物'],
+    ['某小区店', '餐饮服务;冷饮店;冷饮店', '餐饮'],
+  ]
+  for (const [name,type,label] of labels)
+    assert.equal(classify([{ name,type }])[0].label, label)
+  assert.deepEqual(cleanPois([{ ...hit, name: '公厕' }],500,point), [])
+})
+
+test('步行导航的出发地和目的地都必须是有效坐标', () => {
+  const target = { ...point, name: '示意点', type: '办公' }
+  assert.equal(walkLink({lng:181,lat:1}, target), '')
+  assert.equal(walkLink({lng:NaN,lat:0}, target), '')
+})

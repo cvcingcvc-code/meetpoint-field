@@ -53,12 +53,13 @@ export function Recommendations({ ranking, place, product, spots, index, selectA
             </div>
           </button>
         )) : <p>未找到可核实的会面点。请在地图上另选一处或搜索地标。</p>
-          : rows.map(({ place: p, card, facts, rank, excluded, tied: equal }, i) => (
+          : rows.map(({ place: p, card, facts, rank, excluded, tied: equal, disambiguation }, i) => (
             <button key={p.id} onClick={() => selectPlace(p)} aria-pressed={p.id === place.id}
-              title={p.name + ' · ' + facts.reason}>
+              title={[p.name, disambiguation, facts.reason].filter(Boolean).join(' · ')}>
               <span>{rank ?? <LocateFixed />}</span>
               <div>
                 <b>{p.name}</b>
+                {disambiguation && <small className="place-address">{disambiguation}</small>}
                 <small>{mapped && mixedRadius ? p.radius + ' m' : p.district}
                   {product && <span aria-label={rank ? '试访优先级 ' + card.score + ' 分' : excluded}>
                     {' · ' + (rank ? (equal ? '并列 ' : '') + card.score + ' 分' : excluded)}
@@ -81,7 +82,7 @@ export function Recommendations({ ranking, place, product, spots, index, selectA
           <span>地图分析 <ArrowUpRight /></span>
         </button>
       )}
-      {nearby && spots[index] && (
+      {mapped && spots[index] && (
         <p className="active-spot-caption" aria-live="polite">
           {index + 1} · {spots[index].name}
           {spots[index].address && !spots[index].name.includes(spots[index].address) && ' · ' + spots[index].address}

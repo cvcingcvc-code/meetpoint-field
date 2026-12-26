@@ -98,41 +98,57 @@ export function drawAmapOverlays(
       )
       mark(center, badge('选点', '#156554'))
       if (view.options?.length && view.select) {
-        view.options.forEach(({ name, point, index }) => {
-          const picked = name === view.selected
-          const button = doc.createElement('button')
-          button.type = 'button'
-          button.className = 'amap-spot'
-          button.textContent = String(index)
-          if (picked) button.dataset.place = name
-          button.setAttribute('aria-label', '地图会面点 ' + index + ' ' + name)
-          button.setAttribute('aria-pressed', String(picked))
-          button.title = name
+        // 同一幢楼可能有多个 POI。只合并地图容器，保留每个编号、原坐标和独立点击。
+        const groups = new Map<string, typeof view.options>()
+        for (const option of view.options) {
+          const key = option.point.join(',')
+          groups.set(key, [...(groups.get(key) ?? []), option])
+        }
+        for (const group of groups.values()) {
+          const point = group[0].point
+          const content = doc.createElement('span')
+          content.className = 'amap-spot-group'
+          if (point[0] === center[0] && point[1] === center[1]) content.style.paddingBottom = '18px'
+          const buttons = group.map(({ name, index }) => {
+            const button = doc.createElement('button')
+            button.type = 'button'
+            button.className = 'amap-spot'
+            button.textContent = String(index)
+            button.setAttribute('aria-label', '地图会面点 ' + index + ' ' + name)
+            button.setAttribute('aria-pressed', String(name === view.selected))
+            button.title = name
+            content.append(button)
+            return button
+          })
           const marker = new sdk.Marker({ map, position: point, anchor: 'bottom-center', bubble: false,
-            zIndex: picked ? 160 : 130, content: button }) as {
+            zIndex: group.some(item => item.name === view.selected) ? 160 : 130, content }) as {
               on?: (event: string, fn: () => void) => void
               off?: (event: string, fn: () => void) => void
             }
           overlays.push(marker)
-          // 同一次点击可能同时触发 SDK 事件和 DOM 事件。
-          let selecting = false
-          const choose = () => {
-            if (!active || selecting) return
-            selecting = true
-            queueMicrotask(() => { selecting = false })
-            view.select?.(name)
-          }
-          const click = (event: MouseEvent) => {
-            event.stopPropagation()
-            choose()
-          }
-          button.addEventListener('click', click)
-          marker.on?.('click', choose)
-          detach.push(() => {
-            button.removeEventListener('click', click)
-            try { marker.off?.('click', choose) } catch { /* 销毁后旧回调也受 active 限制 */ }
+          buttons.forEach((button, i) => {
+            // 多点容器必须由具体按钮选中，不能让 SDK 的整组 click 代选第一家。
+            let selecting = false
+            const choose = () => {
+              if (!active || selecting) return
+              selecting = true
+              queueMicrotask(() => { selecting = false })
+              view.select?.(group[i].name)
+            }
+            const click = (event: MouseEvent) => {
+              event.stopPropagation()
+              choose()
+            }
+            button.addEventListener('click', click)
+            if (buttons.length === 1) marker.on?.('click', choose)
+            detach.push(() => {
+              button.removeEventListener('click', click)
+              if (buttons.length === 1) {
+                try { marker.off?.('click', choose) } catch { /* 销毁后旧回调也受 active 限制 */ }
+              }
+            })
           })
-        })
+        }
       } else if (focus) mark(focus.point, badge(focus.name, '#b45223'))
       if (reframe) map.setZoomAndCenter(focus ? 16 : radius === 500 ? 15 : 14, focus?.point ?? center, true)
     }

@@ -24,8 +24,19 @@ export function recommendPlaces(current: Place, choices: Place[], product?: Prod
     })
     .sort((a, b) => Number(!!a.excluded) - Number(!!b.excluded)
       || (!a.excluded && !b.excluded ? b.card.score - a.card.score : 0))
+  // 推荐和区域对比沿用检索返回的入口地址。原名和足迹标识保持不变。
+  function distinguish(p: Place) {
+    if (p.source !== 'amap') return ''
+    const peers = entries.filter(({ place }) => place.id !== p.id && place.name.trim() === p.name.trim())
+    if (!peers.length) return ''
+    const location = (item: Place) => item.searchAddress?.trim() || item.address?.trim()
+    const address = location(p)
+    return address && !peers.some(row => location(row.place) === address)
+      ? address : p.lng + ', ' + p.lat
+  }
   const rows = entries.map((entry, i) => ({
     ...entry,
+    disambiguation: distinguish(entry.place),
     rank: entry.excluded ? undefined : entries.findIndex(r => !r.excluded && r.card.score === entry.card.score) + 1,
     tied: !entry.excluded && entries.some((r, j) => j !== i && !r.excluded && r.card.score === entry.card.score),
   }))

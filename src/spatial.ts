@@ -3,7 +3,7 @@ import type { Poi, RawPoi, Point } from './types'
 const kinds: [RegExp, string, string][] = [
   [/展览|会展|展会|展厅|展馆/, '会展', '#976a31'],
   [/咖啡|茶饮|奶茶/, '咖啡茶饮', '#ae602c'],
-  [/高校|大学|学院|研究院|科研|实验室|图书馆|校园/, '高校科研', '#4669a6'],
+  [/高校|高等院校|大学|学院|研究院|科研|实验室|图书馆|校园/, '高校科研', '#4669a6'],
   [/产业园|科技园|办公|写字楼|商务楼|商务住宅;楼宇|公司企业|孵化|大厦/, '办公园区', '#156554'],
   [/商场|商圈|购物|商业街|百货|商店|零售/, '商场购物', '#985970'],
   [/生活服务|便利店|超市/, '生活服务', '#406978'],
@@ -58,12 +58,16 @@ export function textOf(input: unknown): string {
   return typeof value === 'string' ? value.trim() : ''
 }
 
-// 缺少高德距离时使用同一坐标系下两点的球面距离，只作半径筛选和直线距离估计。
+// 同一坐标系下两点的球面距离，只作半径筛选和直线距离估计。
 export function distanceMeters(from: Point, to: Point) {
   const r = Math.PI / 180
   const a = Math.sin((from.lat - to.lat) * r / 2) ** 2
     + Math.cos(from.lat * r) * Math.cos(to.lat * r) * Math.sin((from.lng - to.lng) * r / 2) ** 2
   return 12742000 * Math.asin(Math.min(1, Math.sqrt(a)))
+}
+
+export function unsuitablePoi(name: string, type: string) {
+  return /厕所|公厕|停车场|出入口|加油站|公交站|地铁站|ATM|门牌|充电站/.test(name + type)
 }
 
 export function cleanPois(hits: Hit[], radius: number, center?: Point): RawPoi[] {
@@ -72,16 +76,15 @@ export function cleanPois(hits: Hit[], radius: number, center?: Point): RawPoi[]
   for (const hit of hits) {
     const name = textOf(hit?.name)
     const type = textOf(hit?.type)
-    if (
-      !name ||
-      /厕所|停车场|出入口|加油站|公交站|地铁站|ATM|门牌|充电站/.test(name + type)
-    )
-      continue
+    if (!name || unsuitablePoi(name, type)) continue
     const coords = readPoint(hit.location)
     if (!coords) continue
     const value = hit.distance
     const supplied = typeof value === 'number' || (typeof value === 'string' && value.trim() !== '')
-    const distance = supplied ? Number(value) : center ? distanceMeters(center, coords) : undefined
+    // 返回的距离和坐标都必须在圈内，不能用一个很小的数把远点带进会面建议。
+    const straight = center ? distanceMeters(center, coords) : undefined
+    if (straight !== undefined && !(straight <= radius)) continue
+    const distance = supplied ? Number(value) : straight
     if (distance != null && !(distance >= 0 && distance <= radius)) continue
     const id = textOf(hit.id)
     const key = JSON.stringify([name, coords.lng, coords.lat])
@@ -93,16 +96,22 @@ export function cleanPois(hits: Hit[], radius: number, center?: Point): RawPoi[]
   }
   // 同名分店要能分开选择和回看。只用返回的地址或坐标区分，不编造分店名称。
   const names = results.map((item) => item.name)
+  const reserved = new Set(names)
   results.forEach((item, i) => {
     if (names.indexOf(item.name) === names.lastIndexOf(item.name)) return
     const unique = item.address && !results.some((p, j) => i !== j && names[j] === names[i] && p.address === item.address)
-    item.name += '（' + (unique ? item.address : item.lng + ', ' + item.lat) + '）'
+    const coords = item.lng + ', ' + item.lat
+    let label = item.name + '（' + (unique ? item.address : coords) + '）'
+    // 另一个场所的原名可能恰好是加了地址后的显示名。原名优先，补坐标区分。
+    while (reserved.has(label)) label += '（' + coords + '）'
+    reserved.add(label)
+    item.name = label
   })
   return results
 }
 
 export function walkLink(from: Point, to: RawPoi) {
-  if (!readPoint(to)) return ''
+  if (!readPoint(from) || !readPoint(to)) return ''
   const query = new URLSearchParams({
     from: [from.lng, from.lat, '选点中心'].join(','),
     to: [to.lng, to.lat, to.name].join(','),

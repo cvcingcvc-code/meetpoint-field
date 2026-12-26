@@ -43,6 +43,12 @@ export function areaConflict(expected: Pick<SearchArea, 'city' | 'district'>, ac
   )
 }
 
+export function hitArea(hit: Hit) {
+  const province = textOf(hit?.pname) || textOf(hit?.province)
+  const city = textOf(hit?.cityname) || textOf(hit?.city) || (/^(上海|北京|重庆|天津)市?$/.test(province) ? province : '')
+  return { city, district: textOf(hit?.adname) || textOf(hit?.district) }
+}
+
 export function searchOptions(hits: Hit[], area?: SearchArea, preferredCity = ''): SearchOption[] {
   const seen = new Set<string>()
   const options: SearchOption[] = []
@@ -53,9 +59,7 @@ export function searchOptions(hits: Hit[], area?: SearchArea, preferredCity = ''
     const id = JSON.stringify([name, location.lng, location.lat])
     if (seen.has(id)) continue
     seen.add(id)
-    const province = textOf(hit.pname) || textOf(hit.province)
-    const city = textOf(hit.cityname) || textOf(hit.city) || (/^(上海|北京|重庆|天津)市?$/.test(province) ? province : '')
-    const district = textOf(hit.adname) || textOf(hit.district)
+    const { city, district } = hitArea(hit)
     const preferred = preferredCity === '未知城市' ? '' : preferredCity
     const conflict = areaConflict(area ?? { city: preferred, district: '' }, { city, district })
     options.push({ name, location, city, district, address: textOf(hit.address), type: textOf(hit.type), conflict })

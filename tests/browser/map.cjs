@@ -15,11 +15,12 @@ function mockSDK() {
     fixturePOI(121.002, '上海市', '徐汇区', '测试西侧入口'),
   ]
   class Overlay {
-    constructor({ map, content, position }) {
+    constructor({ map, content, position, anchor }) {
       this.element = content
       if (!content) return
       content.style.position='absolute'
-      content.style.top = '46%'
+      content.style.top = '51%'
+      content.style.transform = anchor === 'bottom-center' ? 'translate(-50%,-100%)' : 'translate(-50%,-50%)'
       content.style.left = (10 + 22 * Math.round((position[0] - map.origin) * 1000)) + '%'
       map.mount.append(content)
     }
@@ -78,6 +79,16 @@ function mockSDK() {
           name: i < 2 ? '测试同名办公楼' : '测试园区' + i, type:'写字楼', address: '示例' + (i + 1) + '号',
           location: point(lng + (i+1)/1000),
         }))
+        if (lng === 121.001) {
+          // 两个不同门店可能共享同一楼宇坐标。
+          pois[2].location = pois[0].location
+          pois[2].name = '测试同楼门店'
+        }
+        if (lng === 121.002) pois.push(
+          { ...fixturePOI(lng + .001, '上海市', '静安区', '模拟', '测试越区总部'), distance:15 },
+          { ...fixturePOI(lng + .002, '杭州市', '余杭区', '模拟', '测试异市'), distance:12 },
+          { ...fixturePOI(lng + .1, '上海市', '徐汇区', '模拟', '测试远点'), distance:10 },
+        )
         cb('complete', {poiList:{pois}})
       }
     },
@@ -109,6 +120,19 @@ function mockSDK() {
         await input.press('Enter')
       }
       const count = () => p.evaluate(() => fixture.counts)
+      async function checkMarkers() {
+        const markers = await p.locator('.amap-spot').evaluateAll(items => items.map(item => {
+          const {left,top,right,bottom} = item.getBoundingClientRect()
+          return {left,top,right,bottom}
+        }))
+        assert.equal(markers.length,3)
+        for (const [index,a] of markers.entries()) {
+          assert.ok(a.right - a.left >= 34 && a.bottom - a.top >= 34)
+          for (const b of markers.slice(0,index))
+            assert.ok(a.right <= b.left || b.right <= a.left || a.bottom <= b.top || b.bottom <= a.top,
+              '每个会面点都应能点到，包括同楼多个门店和长地名')
+        }
+      }
       const shot = async name => {
         await p.waitForTimeout(320)
         assert.deepEqual(await p.evaluate(() => [document.documentElement,...document.querySelectorAll('dialog[open],.place-options,.panel-foot,.intro,.scroll,.map-tools')].filter(el => el.scrollWidth > el.clientWidth + 2).map(el=>el.className)),[])
@@ -145,6 +169,10 @@ function mockSDK() {
       assert.deepEqual(await count(), [1,1,1])
       await p.locator('.evidence summary').click()
       assert.match(await p.locator('.evidence').innerText(),/模拟园区范围/)
+      assert.match(await p.locator('.warning').first().innerText(),/剔除与选点区划冲突/)
+      assert.doesNotMatch(await p.locator('body').innerText(),/测试越区总部|测试异市|测试远点/)
+      await shot('evidence')
+      await checkMarkers()
       const location = await p.locator('.location-check').innerText()
       assert.match(location,/121\.00200, 31\.00000/)
       assert.match(location,/测试西侧入口/)
@@ -191,6 +219,23 @@ function mockSDK() {
       await tap(/测试东侧入口/)
       await p.waitForFunction(()=>fixture.counts[2]===2)
       assert.deepEqual(await count(),[3,2,2])
+      await p.getByRole('button',{name:/地图会面点 .*测试同楼门店/}).waitFor()
+      await checkMarkers()
+      await tap(/地图会面点 .*测试同楼门店/)
+      assert.match(await p.locator('.candidate.picked').innerText(),/测试同楼门店/)
+      await tap(/地图会面点 .*示例1号/)
+      assert.match(await p.locator('.candidate.picked').innerText(),/示例1号/)
+      assert.deepEqual(await count(),[3,2,2])
+      await shot('same-building')
+      const doors = p.locator('.recommend-list .place-address')
+      assert.deepEqual((await doors.allTextContents()).sort(),['测试东侧入口','测试西侧入口'].sort())
+      await tap('区域对比')
+      assert.deepEqual((await p.locator('.compare-item .place-address').allTextContents()).sort(),
+        ['徐汇区 · 测试东侧入口','徐汇区 · 测试西侧入口'].sort())
+      await tap('关闭')
+      await p.locator('.recommend-list button').filter({hasText:'测试西侧入口'}).click()
+      assert.match(await p.locator('.recommend-list button[aria-pressed=true]').innerText(),/测试西侧入口/)
+      assert.deepEqual(await count(),[3,2,2])
       await search('上海冲突')
       await p.getByText(/行政区不一致/).waitFor()
       assert.equal(await p.locator('h1').innerText(),'模速空间')
@@ -218,7 +263,7 @@ function mockSDK() {
       assert.equal(await p.locator('h1').innerText(),'模速空间')
       assert.equal(await p.evaluate(() => !!window._AMapSecurityConfig || JSON.stringify(localStorage).includes('placeholder-browser')),false)
       assert.deepEqual(errors,[])
-      console.log(width, 'mock SDK only: multi-city, cancel, reselect, invalid district, domain error, empty result, map reload, AOI, marker sync, zoom, walk link, empty POIs and mixed radii, clear OK')
+      console.log(width, 'mock SDK only: multi-city, cancel, reselect, invalid district, domain error, cross-district and out-of-radius POIs excluded, empty result, map reload, AOI, marker sync, zoom, walk link, empty POIs and mixed radii, clear OK')
       await p.close()
     }
     // 自检入口不得改写已有选点，也不能在配置前请求外部脚本。

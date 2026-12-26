@@ -18,9 +18,11 @@ const center = { lng: 120.01, lat: 30.28 }
 const address = {
   regeocode: { formattedAddress: '演示园区', addressComponent: { city: '杭州', district: '余杭区' } },
 }
-const hits = ['园区东楼', '园区西楼', '园区南楼', '园区北楼', '园区中楼'].map((name, i) => ({
-  name, type: '写字楼', distance: 50 + i * 10, location: { lng: 120.011 + i * 0.001, lat: 30.281 },
+// 同一套模拟楼名供多个选点复用，坐标始终相对各次检索中心生成，避免跨城套用。
+const nearbyHits = ([lng,lat]) => ['园区东楼', '园区西楼', '园区南楼', '园区北楼', '园区中楼'].map((name, i) => ({
+  name, type: '写字楼', distance: 50 + i * 10, location: { lng, lat: lat + (50 + i * 10) / 111195 },
 }))
+const hits = nearbyHits(position(center))
 
 // 真实加载器、查询与 POI 清洗。只替换浏览器、时钟和 SDK，按需释放回调。
 function fixture(onBasemap) {
@@ -72,7 +74,7 @@ function fixture(onBasemap) {
     const callback = new URL(script.src).searchParams.get('callback')
     host[callback]()
   }
-  function respond(i, pois = hits) {
+  function respond(i, pois = nearbyHits(nearby[i].point)) {
     geo[i]('complete', address)
     nearby[i].done('complete', { poiList: { pois } })
   }
@@ -176,7 +178,7 @@ test('首查同城补查一次，单条短名称结果也先核对地址，确�
   await setImmediate()
   assert.deepEqual([maps.length, geo.length, nearby.length], [1, 1, 1])
   geo[0]('complete', { regeocode: { addressComponent: { city: '上海市', district: '徐汇区' } } })
-  nearby[0].done('complete', { poiList: { pois: hits } })
+  nearby[0].done('complete', { poiList: { pois: nearbyHits(nearby[0].point) } })
   await setImmediate()
   assert.equal(state.place.districtVerified, true)
   assert.equal(state.status,'ready')
@@ -449,7 +451,7 @@ test('首查仅有地址、仅有周边样本或服务正常但无样本时，�
     load()
     if (result === 'nearby') {
       geo[0]('error')
-      nearby[0].done('complete', { poiList: { pois: hits } })
+      nearby[0].done('complete', { poiList: { pois: nearbyHits(nearby[0].point) } })
     } else {
       geo[0]('complete', address)
       if (result === 'address') nearby[0].done('error')
@@ -803,7 +805,7 @@ test('部分失败和超时不缓存，断开后重新连接不复用旧结果',
   const dispose = await ready()
   const partial = state.live.query(center)
   geo[1]('error')
-  nearby[1].done('complete', { poiList: { pois: hits } })
+  nearby[1].done('complete', { poiList: { pois: nearbyHits(nearby[1].point) } })
   await partial
   assert.match(state.place.warning, /区划信息不完整/)
   const timeout = state.live.query(center)
@@ -862,7 +864,7 @@ test('扩圈成功合并去重后复用，地址或样本缺失时允许重新�
   const initial = state.live.query(center)
   respond(1, hits.slice(0, 4))
   await setImmediate()
-  const outer = { ...hits[4], distance: 680 }
+  const outer = { ...hits[4], distance: 680, location: { ...center, lat: center.lat + 680 / 111195 } }
   nearby[2].done('complete', { poiList: { pois: [hits[0], outer] } })
   await initial
   assert.deepEqual(nearby.map((entry) => entry.radius), [500, 500, 1000])
@@ -883,13 +885,13 @@ test('扩圈成功合并去重后复用，地址或样本缺失时允许重新�
   const retry = state.live.query(other)
   assert.equal(geo.length, 4)
   geo[3]('no_data')
-  nearby[5].done('complete', { poiList: { pois: hits } })
+  nearby[5].done('complete', { poiList: { pois: nearbyHits(nearby[5].point) } })
   await retry
   assert.match(state.place.warning, /区划信息不完整/)
   const complete = state.live.query(other)
   assert.equal(geo.length, 5)
   geo[4]('complete', address)
-  nearby[6].done('complete', { poiList: { pois: hits } })
+  nearby[6].done('complete', { poiList: { pois: nearbyHits(nearby[6].point) } })
   await complete
   assert.equal(state.place.district, '余杭区')
   stop()
@@ -1007,7 +1009,7 @@ test('坐标查询区分逆地理失败与无结果，不能报告已经搜索�
     const stop=start()
     load()
     geo[0](status, status==='error'?{info:'raw-private'}:undefined)
-    nearby[0].done('complete',{poiList:{pois:hits}})
+    nearby[0].done('complete',{poiList:{pois:nearbyHits(nearby[0].point)}})
     await setImmediate()
     assert.equal(state.status,'ready')
     const report=mapCheck(state.status,'delayed',state.place,'')
@@ -1030,7 +1032,7 @@ test('把地名命中的地址与逆地理地址分别留给人核对，区划�
   await setImmediate()
   assert.equal(maps.length,1)
   geo[0]('complete',{regeocode:{formattedAddress:'测试道路乙',addressComponent:{province:'上海市',district:'徐汇区'}}})
-  nearby[0].done('complete',{poiList:{pois:hits}})
+  nearby[0].done('complete',{poiList:{pois:nearbyHits(nearby[0].point)}})
   await setImmediate()
   assert.equal(state.place.address,'测试道路乙')
   assert.equal(state.place.searchAddress,'测试入口甲')
@@ -1051,5 +1053,45 @@ test('坏的周边响应与正常空列表有别，不拿一次错误触发付�
   assert.equal(state.place.nearbyFailed,true)
   assert.match(state.place.warning,/周边查询失败/)
   assert.equal(state.place.rawPois.length,0)
+  stop()
+})
+
+test('剔除跨市、跨区和坐标超出范围的场所后再判断扩圈，保留同城别名与无区划的近点', async () => {
+  const { start, load, geo, nearby, state } = fixture()
+  const stop = start(config, center)
+  load()
+  const rejected = [
+    { ...hits[0], name: '测试异市', cityname:'上海市' },
+    { ...hits[1], name: '测试异区', city:'杭州', district:'西湖区' },
+    { ...hits[2], name: '测试远点', location: {lng:120.2,lat:30.28}, distance: 12 },
+  ]
+  const valid = hits.slice(0,4).map((h,i)=> i===0 ? {...h, cityname:'杭州市',adname:'余杭区'} : h)
+  nearby[0].done('complete',{poiList:{pois:[...rejected,...valid]}})
+  await setImmediate()
+  assert.equal(nearby.length,1)
+  geo[0]('complete',address)
+  await setImmediate()
+  assert.deepEqual(nearby.map(q => q.radius), [500,1000])
+  nearby[1].done('complete',{poiList:{pois:[...rejected,...valid, hits[4]]}})
+  await setImmediate()
+  assert.equal(state.status,'ready')
+  assert.equal(state.place.radius,1000)
+  assert.deepEqual(state.place.rawPois.map(p => p.name),hits.map(h => h.name))
+  assert.match(state.place.warning,/剔除.*区划/)
+  assert.equal(nearby.length,2)
+  stop()
+})
+
+test('逆地理明确报配额或鉴权错误时，不再为缺少样本发起第二次周边请求', async () => {
+  const { start, load, geo, nearby, state } = fixture()
+  const stop = start(config, center)
+  load()
+  nearby[0].done('complete',{poiList:{pois:hits.slice(0,3)}})
+  geo[0]('error',{info:'USER_DAILY_QUERY_OVER_LIMIT'})
+  await setImmediate()
+  assert.equal(nearby.length,1)
+  assert.equal(state.place.radius,500)
+  assert.equal(state.place.districtVerified,false)
+  assert.match(state.place.warning,/额度/)
   stop()
 })

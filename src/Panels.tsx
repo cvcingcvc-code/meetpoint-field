@@ -357,7 +357,7 @@ export function Compare({
       close={close}
     >
       {list.length < 2 && <small>再点选一处地图位置，就能比较两地。</small>}
-      {list.map(({ card, place: p, rank, tied, excluded, facts }) => (
+      {list.map(({ card, place: p, rank, tied, excluded, facts, disambiguation }) => (
         <div key={p.id} className="compare-item">
           <button onClick={() => choose(p)}>
             <div className="row">
@@ -367,6 +367,7 @@ export function Compare({
               </h3>
               {product && <b>{rank ? (tied ? '并列 ' : '') + card.score + ' 分' : excluded}</b>}
             </div>
+            {disambiguation && <p className="place-address">{p.district} · {disambiguation}</p>}
             <small>
               {p.radius} m　{excluded === '半径不同' ? '可切到该点查看同半径选点' : card.evidence}
             </small>
